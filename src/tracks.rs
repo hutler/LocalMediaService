@@ -1,5 +1,11 @@
 use serde::Serialize;
 
+#[derive(Serialize, Clone, Debug)]
+struct Chapter {
+    start: f64,
+    title: String,
+}
+
 #[derive(Default, Serialize, Clone, Debug)]
 pub struct Track {
     id: usize,
@@ -17,6 +23,44 @@ pub struct Info {
     size: String,
     pub sound: Vec<Track>,
     pub subs: Vec<Track>,
+    chapters: Vec<Chapter>,
+}
+
+fn title(block: &str) -> String {
+    block
+        .lines()
+        .skip(1)
+        .find_map(|line| {
+            let (k, v) = line.trim().split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case("title")
+                .then(|| v.trim().chars().take(120).collect())
+        })
+        .unwrap_or_default()
+}
+
+fn chapters(log: &str, duration: f64) -> Vec<Chapter> {
+    let mut list = Vec::new();
+    let header = log.split("\n  Stream #").next().unwrap_or_default();
+    for block in header.split("\n    Chapter #0:").skip(1) {
+        let Some(start) = block
+            .lines()
+            .next()
+            .and_then(|line| line.split_once(": start "))
+            .and_then(|(_, times)| times.split_once(','))
+            .and_then(|(start, _)| start.trim().parse::<f64>().ok())
+            .filter(|t| t.is_finite() && *t >= 0. && (duration <= 0. || *t < duration))
+        else {
+            continue;
+        };
+        list.push(Chapter {
+            start,
+            title: title(block),
+        });
+    }
+    list.sort_by(|a, b| a.start.total_cmp(&b.start));
+    list.dedup_by(|a, b| a.start == b.start);
+    list
 }
 
 fn clock(raw: &str) -> Option<f64> {
@@ -36,6 +80,7 @@ pub fn inspect(log: &str) -> Info {
             .unwrap_or_default(),
         ..Info::default()
     };
+    info.chapters = chapters(log, info.duration);
     for block in log.split("\n  Stream #0:").skip(1) {
         let Some((index, desc)) = block.lines().next().and_then(|line| line.split_once(": "))
         else {
@@ -73,21 +118,11 @@ pub fn inspect(log: &str) -> Info {
             .split_once('(')
             .and_then(|(_, s)| s.split_once(')'))
             .map_or("", |(s, _)| s);
-        let title = block
-            .lines()
-            .skip(1)
-            .find_map(|line| {
-                let (k, v) = line.trim().split_once(':')?;
-                k.trim()
-                    .eq_ignore_ascii_case("title")
-                    .then(|| v.trim().chars().take(120).collect())
-            })
-            .unwrap_or_default();
         list.push(Track {
             id: list.len(),
             codec: codec.into(),
             language: language.into(),
-            title,
+            title: title(block),
             forced: rest.contains("(forced)"),
             bitmap: matches!(
                 codec,
@@ -111,4 +146,29 @@ fn parses_track_headers() {
     assert_eq!(info.sound[0].title, "Студия");
     assert_eq!(info.sound[1].language, "eng");
     assert!(info.subs[0].bitmap && info.subs[0].forced);
+    assert!(info.chapters.is_empty());
+}
+
+#[test]
+fn chapter_times_and_titles_are_separate_from_tracks() {
+    let info = inspect(
+        "  Duration: 00:00:20.00, bitrate: 300 kb/s
+  Chapters:
+    Chapter #0:0: start 5.250000, end 12.000000
+      Metadata:
+        title           : Сцена: встреча
+    Chapter #0:1: start 0.000000, end 5.250000
+    Chapter #0:2: start 5.250000, end 12.000000
+    Chapter #0:3: start NaN, end 15.000000
+    Chapter #0:4: start 20.000000, end 22.000000
+    Chapter #0:5: start 12.000000, end 20.000000
+  Stream #0:1: Audio: aac
+      title : Студия",
+    );
+    assert_eq!(info.chapters.len(), 3);
+    assert_eq!(info.chapters[0].start, 0.);
+    assert_eq!(info.chapters[1].start, 5.25);
+    assert_eq!(info.chapters[1].title, "Сцена: встреча");
+    assert!(info.chapters[2].title.is_empty());
+    assert_eq!(info.sound[0].title, "Студия");
 }

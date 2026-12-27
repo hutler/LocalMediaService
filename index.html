@@ -64,7 +64,8 @@ small{display:block;color:var(--muted);margin:0 .35em;font-size:.85em}
 .controls button{padding:.65em}
 .controls svg{width:1.55em;height:1.55em}
 #time{font-variant-numeric:tabular-nums;white-space:nowrap;margin-right:.8em}
-#seek{flex:1;min-width:0;margin:0 1.3em;accent-color:var(--accent);cursor:pointer;height:1.4em}
+#seekWrap{position:relative;flex:1;min-width:0;margin:0 1.3em}
+#seek{display:block;width:100%;margin:0;accent-color:var(--accent);cursor:pointer;height:1.4em}
 #notice{top:44%;text-align:center;text-shadow:0 2px 6px black;pointer-events:none}
 .quiet .title,.quiet .controls{opacity:0;pointer-events:none}
 .quiet{cursor:none}
@@ -73,7 +74,7 @@ small{display:block;color:var(--muted);margin:0 .35em;font-size:.85em}
 @media(max-width:720px){:root{--columns:2}.grid{gap:1.1em}
 main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em}
 .hint{display:none}
-.controls,.title{padding:1em 4%;font-size:.85em}#seek{margin:0 .7em}#time{margin:0}#backText{display:none}.title .pill svg{margin:0}}
+.controls,.title{padding:1em 4%;font-size:.85em}#seekWrap{margin:0 .7em}#time{margin:0}#backText{display:none}.title .pill svg{margin:0}}
 /* extension styles */
 </style>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true">
@@ -105,7 +106,7 @@ main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em
 <div id="notice"></div>
 <div class="controls">
 <button id="play" aria-label="Пуск или пауза"></button>
-<input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка">
+<div id="seekWrap"><input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка"></div>
 <span id="time"></span>
 <div class="hint" id="hint"></div>
 </div></div>
@@ -208,6 +209,7 @@ function update(){
  var position=pending!==null?pending:dragging?Number(seek.value):now();
  if(!dragging)seek.value=position;
  $('time').textContent=clock(position)+(total?' / '+clock(total):'');
+ emit('position',position);
  emit('time',now());
 }
 function hint(){
@@ -215,6 +217,7 @@ function hint(){
  var action=el===$('mode')?'Сменить режим':el.getAttribute('aria-label');
  $('hint').innerHTML=menu?'<b>← →</b> Выбор <b>OK</b> '+action+' <b>↓</b> К видео':
   '<b>OK</b> '+(v.ended?'Сначала':v.paused?'Продолжить':'Пауза')+' <b>← →</b> 10 с <b>↑</b> Меню';
+ if(!menu&&$('chapters')&&!$('chapters').hidden)$('hint').innerHTML+='<b>↓</b> Главы';
 }
 function show(){
  clearTimeout(timer);player.classList.remove('quiet');

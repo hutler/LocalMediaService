@@ -3,7 +3,7 @@
  button.id='tracks';button.className='pill';button.textContent='Дорожки';button.hidden=true;
  button.setAttribute('aria-label','Звук и субтитры');
  $('mode').parentNode.insertBefore(button,$('mode'));
- menu.id='trackMenu';menu.hidden=true;menu.setAttribute('role','dialog');menu.setAttribute('aria-label','Звук и субтитры');
+ menu.id='trackMenu';menu.className='choices';menu.hidden=true;menu.setAttribute('role','dialog');menu.setAttribute('aria-label','Звук и субтитры');
  text.id='captions';player.appendChild(text);player.appendChild(menu);
  var sound=[],subs=[],audio=0,sub=-1,lines=[],generation=0,chosenAudio,chosenSub;
  var languages={rus:'Русский',eng:'Английский',ukr:'Украинский',fra:'Французский',fre:'Французский',

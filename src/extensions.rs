@@ -54,6 +54,12 @@ const MODULES: &[Module] = &[
         ..EMPTY
     },
     Module {
+        name: "Chapters",
+        js: include_str!("../Modules/Chapters.js"),
+        css: include_str!("../Modules/Chapters.css"),
+        ..EMPTY
+    },
+    Module {
         name: "MonitorModule",
         js: include_str!("../Modules/MonitorModule.js"),
         routes: |r| {

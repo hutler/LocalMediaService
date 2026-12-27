@@ -382,6 +382,8 @@ impl Plan {
                 .map_or("0:a:0?".to_string(), |i| format!("0:a:{i}")),
             "-map_metadata",
             "-1",
+            "-map_chapters",
+            "-1",
         ]);
         match mode {
             "cpu" => cmd.args([
