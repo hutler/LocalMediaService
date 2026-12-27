@@ -96,6 +96,7 @@ svg{width:1.35em;height:1.35em;vertical-align:middle;fill:none;stroke:currentCol
 <div id="movieArt"></div>
 <div class="description"><small id="movieMeta"></small><h2 id="movieName"></h2>
 <small id="moviePath"></small><p id="movieProgress"></p>
+<button id="initialSubs" class="setting" hidden aria-controls="settingsMenu" aria-expanded="false">Субтитры <strong></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 <button id="initialAudio" class="setting" hidden aria-controls="settingsMenu" aria-expanded="false">Звук <strong></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 <button id="quality" class="setting" hidden aria-controls="settingsMenu" aria-expanded="false">Качество <strong id="qualityValue"></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 <button id="watch"></button><button id="restart">С начала</button><button id="mark"></button>
@@ -208,9 +209,9 @@ function openMovie(full,name,button,at,entry,infoRequest){
  player.hidden=false;$('library').hidden=true;$('play').focus();hint();
  $('play').innerHTML=icon('play');
  emit('open',entry);
- var wait=ff&&emit('waitForAudio'), viaPC=ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name);
+ var wait=ff&&emit('waitForTracks'), viaPC=ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name);
  if(wait){
-  $('notice').textContent='Выбор озвучки…';
+  $('notice').textContent='Выбор дорожек…';
   $('mode').disabled=true;loadingAt=at||0;seek.disabled=true;pc=false;
  }else start(viaPC,at||0);
  if(ff)(infoRequest||fetchJson('info',full)).then(function(info){

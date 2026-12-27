@@ -273,13 +273,15 @@ async function list(p,tree,collapse,enterGrid){
 }
 
 var detailCard=null,currentSetting=null;
-function configureSetting(button,title,hint,options){
+function configureSetting(button,title,hint,options,selectedIndex){
  button.hidden=false;
  button.choose=function(index){
+  button.changed=true;
   button.choice=(index+options.length)%options.length;
   button.querySelector('strong').textContent=button.title=options[button.choice];
  };
- button.choose(0);
+ button.choose(selectedIndex||0);
+ button.changed=false;
  button.onclick=function(){
   currentSetting=button;
   button.setAttribute('aria-expanded','true');

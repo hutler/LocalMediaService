@@ -70,6 +70,8 @@ fn local_server() {
             && html.contains("id=\"details\"")
             && html.contains("id=\"quality\"")
             && html.contains("id=\"initialAudio\"")
+            && html.contains("id=\"initialSubs\"")
+            && html.contains("local-media.subtitles.")
             && html.contains("function toggleBranch")
             && html.contains(".art.poster")
             && !html.contains("/* catalog scripts */")
