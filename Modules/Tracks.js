@@ -9,8 +9,9 @@
  var remembered=Object.create(null),preference=null,storageKey='',picked=false,matched=false;
  var initial=$('initialAudio'),initialIndex=-1;
  var initialSubs=$('initialSubs'),initialSub=null,subPreference=null,subPicked=false;
- var languages={rus:'Русский',eng:'Английский',ukr:'Украинский',fra:'Французский',fre:'Французский',
-  deu:'Немецкий',ger:'Немецкий',spa:'Испанский',jpn:'Японский',ita:'Итальянский',kor:'Корейский',chi:'Китайский',zho:'Китайский'};
+ var languages={rus:'Русский',eng:'Английский',jpn:'Японский',ukr:'Украинский',fra:'Французский',
+  deu:'Немецкий',spa:'Испанский',ita:'Итальянский',kor:'Корейский',zho:'Китайский'};
+ emit('trackLanguages',languages);
  function describe(track){
   var language=(track.language||'').toLowerCase().split(/[-_]/)[0];
   var aliases={ru:'rus',russian:'rus','рус':'rus','русский':'rus','русская':'rus',
@@ -31,6 +32,16 @@
  function readPreference(key){
   try{return JSON.parse(localStorage.getItem(key))||remembered[key]||null}
   catch(e){return remembered[key]||null}
+ }
+ // A choice made for this series takes priority over device defaults.
+ function preferences(full){
+  var defaults={};
+  emit('defaultTracks',defaults);
+  var audio=readPreference('local-media.audio.'+seriesKey(full));
+  var captions=readPreference(subtitleKey(full));
+  if(!audio&&defaults.audio)audio={lang:defaults.audio};
+  if(!captions&&defaults.subs)captions={lang:defaults.subs,forced:false};
+  return {audio:audio,subs:captions&&captions.off?null:captions};
  }
  function bestMatch(tracks,preference){
   if(!preference)return -1;
@@ -85,7 +96,7 @@
    if(track.external&&!subPreference.title&&!subPreference.lang)subPreference.bare=true;
    subPreference.onlyTrack=!track.external&&subs.length===1&&!subPreference.title&&!subPreference.lang;
   }
-  savePreference(subtitleKey(file),subPreference);
+  savePreference(subtitleKey(file),subPreference||{off:true});
  }
  function label(track){
   var desc=describe(track),lang=desc.lang;
@@ -183,16 +194,17 @@
    var request=card.infoRequest;
    request.then(function(info){
     if(card!==detailCard||card.infoRequest!==request)return;
+    var pref=preferences(card.full);
     initialSubs.hidden=!info.subs.length;
     if(info.subs.length){
-     var index=bestMatch(info.subs,readPreference(subtitleKey(card.full)));
+     var index=bestMatch(info.subs,pref.subs);
      initialSubs.disabled=false;
      configureSetting(initialSubs,'Субтитры','Выбор запомнится для следующих серий',
       ['Выключены'].concat(info.subs.map(label)),index+1);
     }
     var tracks=info.sound;
     if(tracks.length<2){initial.hidden=true;return}
-    var preferred=bestMatch(tracks,readPreference('local-media.audio.'+seriesKey(card.full)));
+    var preferred=bestMatch(tracks,pref.audio);
     var auto=preferred<0?'Авто':'Авто · '+label(tracks[preferred]);
     initial.disabled=false;
     configureSetting(initial,'Звуковая дорожка','Выбор запомнится для следующих серий',
@@ -209,8 +221,9 @@
   open:function(){
    reset();
    storageKey='local-media.audio.'+seriesKey(file);
-   preference=readPreference(storageKey);
-   subPreference=readPreference(subtitleKey(file));
+   var pref=preferences(file);
+   preference=pref.audio;
+   subPreference=pref.subs;
   },
   waitForTracks:function(){return initialIndex>=0||!!preference||initialSub!==null||!!subPreference},
   needsAudio:needsAudio,

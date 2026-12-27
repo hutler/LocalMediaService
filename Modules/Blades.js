@@ -37,13 +37,72 @@
   select(height);
  }
  function selectedQuality(){return !quality.hidden&&presets.querySelector('[aria-pressed=true]')}
+ var controls=element('div','bladeControls',body);
+ var picker=element('div','bladeOptions bladePicker',settings);picker.hidden=true;
+ var cancel=element('button','bladeCancel',picker);
+ cancel.innerHTML=icon('back')+'Назад';
+ var caption=element('h3','',picker),choices=element('div','',picker);
+ var hint=element('p','',picker),source=null;
+ function closePicker(){
+  if(!source)return;
+  var focus=source;source=null;picker.hidden=true;body.hidden=false;
+  backHint.textContent='К вкладкам';
+  focus.setAttribute('aria-expanded','false');
+  if(!settings.hidden)focus.focus();
+ }
+ cancel.onclick=closePicker;
+ function option(name,title,values,description,change){
+  var b=element('button','',controls),storage=key+'.'+name;
+  b.dataset.option=name;b.setAttribute('aria-expanded','false');
+  element('span','',b).textContent=title;
+  var value=element('strong','',b);
+  var codes=Object.keys(values);
+  function showValue(code){
+   b.value=codes.indexOf(code)>=0?code:codes[0];
+   value.textContent=values[b.value];
+  }
+  var saved;
+  try{saved=localStorage.getItem(storage)}catch(e){}
+  showValue(saved);
+  b.onclick=function(){
+   source=b;b.setAttribute('aria-expanded','true');
+   caption.textContent=title;hint.textContent=description;choices.textContent='';
+   codes.forEach(function(code){
+    var item=element('button','',choices);
+    item.textContent=values[code];item.setAttribute('aria-pressed',String(code===b.value));
+    item.onclick=function(){
+     showValue(code);
+     if(change)change(code);
+     else try{localStorage.setItem(storage,code)}catch(e){}
+     closePicker();
+    };
+   });
+   body.hidden=true;picker.hidden=false;backHint.textContent='Отменить';
+   choices.querySelector('[aria-pressed=true]').focus();
+  };
+  b.setValue=showValue;
+  return b;
+ }
+ var audio,subtitles;
+ function trackLanguages(languages){
+  audio=option('audio','Язык озвучки',Object.assign({auto:'Авто'},languages),
+   'Сначала используется выбор для сериала. Если нужного языка нет, звучит первая дорожка.');
+  subtitles=option('subs','Субтитры',Object.assign({off:'Выключены'},languages),
+   'Для новых фильмов и сериалов. Выбор в карточке видео имеет приоритет.');
+  controls.insertBefore(audio,advance);controls.insertBefore(subtitles,advance);
+ }
+ var advance=option('advance','Следующая серия',{auto:'Автоматически',ask:'По кнопке OK'},
+  'Автоматический переход запускает следующую серию через 5 секунд. Его можно отменить.');
+ var layout=option('layout','Вид каталога',{tiles:'Плитки',list:'Список'},
+  'Вид каталога меняется и в обычном режиме.',function(code){setMode(code==='list')});
  element('h3','',body).textContent='Цветовая тема';
  var themes=element('div','',body);
  var exit=element('button','bladeExit',body);
  exit.innerHTML=icon('back')+'Вернуть обычный каталог';
  exit.onclick=function(){setEnabled(false)};
  var help=element('div','bladeHelp',settings);
- help.innerHTML='<span><kbd>OK</kbd> Выбрать</span><span><kbd>Назад</kbd> К вкладкам</span>';
+ help.innerHTML='<span><kbd>OK</kbd> Выбрать</span><span><kbd>Назад</kbd> <span>К вкладкам</span></span>';
+ var backHint=help.querySelector('span span');
  try{enabled=localStorage.getItem(key)==='on'}catch(e){}
  var profile={key:key+'.theme',theme:'lime',container:themes};
  if(enabled)emit('themeProfile',profile);
@@ -51,6 +110,8 @@
   var previous=active;active=i;
   if(i===settingsIndex&&previous!==i)returnTo=previous;
   settings.hidden=!enabled||active!==settingsIndex;
+  if(settings.hidden)closePicker();
+  else layout.setValue(videos.classList.contains('list')?'list':'tiles');
   library.classList.toggle('blades',enabled);
   library.classList.toggle('folderBlade',enabled&&active===1);
   if(enabled)library.dataset.blade=tabs[active].dataset.blade;
@@ -69,7 +130,8 @@
  }
  function enter(){
   if(active===settingsIndex){
-   (selectedQuality()||themes.querySelector('[aria-pressed=true]')||exit).focus();return;
+   if(source){closePicker();return}
+   (selectedQuality()||controls.querySelector('button:not([hidden])')||exit).focus();return;
   }
   if(active===1&&mobile()){showTree();return}
   var folder=active===1&&(dirs[path]||$('folders').querySelector('.folder'));
@@ -98,31 +160,32 @@
   fill();
  }
  function settingsKey(k,el){
-  if(k==='Back'){tabs[settingsIndex].focus();return true}
+  if(k==='Back'){
+   if(source)closePicker();else tabs[settingsIndex].focus();
+   return true;
+  }
   if(k==='Enter'&&settings.contains(el)){el.click();return true}
   if(!/^Arrow/.test(k)&&k!=='Tab')return false;
-  if(presets.contains(el)){
-   var next=k==='ArrowLeft'?el.previousElementSibling:el.nextElementSibling;
-   if(k==='ArrowUp'||k==='ArrowDown'){
-    var up=k==='ArrowUp';
-    next=up?tabs[settingsIndex]:themes.querySelector('[aria-pressed=true]');
-    if(presets.firstChild.offsetTop!==presets.lastChild.offsetTop){
-     var index=Array.prototype.indexOf.call(presets.children,el);
-     if(up&&index>=2)next=presets.children[index===2?0:1];
-     if(!up&&index<2)next=presets.children[index===0?2:4];
-    }
-   }
-   (next||tabs[settingsIndex]).focus();return true;
-  }
-  var items=Array.prototype.slice.call(themes.querySelectorAll('button'));
-  var last=items.length;items.push(exit);
+  var items=Array.prototype.filter.call((source?picker:body).querySelectorAll('button'),function(b){return b.offsetWidth});
   var i=items.indexOf(el);
-  if(i<0){enter();return true}
-  var cols=parseInt(getComputedStyle(settings).getPropertyValue('--theme-columns'),10)||2;
-  if(k==='ArrowUp')i=i===last?last-1:i-cols;
-  else if(k==='ArrowDown')i=i===last?-1:Math.min(i+cols,last);
-  else i+=k==='ArrowLeft'?-1:1;
-  (items[i]||(i<0&&selectedQuality())||tabs[settingsIndex]).focus();
+  if(i<0){(items[0]||tabs[settingsIndex]).focus();return true}
+  var step=k==='ArrowUp'||k==='ArrowLeft'?-1:1;
+  var next=items[i+step];
+  // Use the rendered rows so a narrow screen and a TV follow the same rules.
+  if(k==='ArrowUp'||k==='ArrowDown'){
+   var center=el.offsetLeft+el.offsetWidth/2,distance=Infinity,top;
+   next=null;
+   for(i+=step;items[i];i+=step){
+    var b=items[i];
+    if(b.offsetTop===el.offsetTop)continue;
+    if(top!==undefined&&top!==b.offsetTop)break;
+    top=b.offsetTop;
+    var d=Math.abs(b.offsetLeft+b.offsetWidth/2-center);
+    if(d<distance){distance=d;next=b}
+   }
+   if(next&&presets.contains(next)&&!presets.contains(el))next=selectedQuality();
+  }
+  (next||(source?cancel:tabs[settingsIndex])).focus();
   return true;
  }
  [['videos','Все видео'],['folders','Папки'],['resume','Продолжить'],['settings','Настройки']].forEach(function(section,i){
@@ -139,8 +202,20 @@
  });
  modules.push({
   qualityOptions:qualityOptions,
+  trackLanguages:trackLanguages,
+  defaultTracks:function(defaults){
+   if(!enabled||!audio)return;
+   if(audio.value!=='auto')defaults.audio=audio.value;
+   if(subtitles.value!=='off')defaults.subs=subtitles.value;
+  },
+  manualAdvance:function(){return enabled&&advance.value==='ask'},
   catalog:function(){
    var focused=presets.contains(document.activeElement);
+   if(audio){
+    var current=source||document.activeElement;
+    if(!ff&&(current===audio||current===subtitles)){closePicker();focused=true}
+    audio.hidden=subtitles.hidden=!ff;
+   }
    quality.hidden=!ff||!presets.childElementCount;
    if(quality.hidden&&focused)enter();
   },
