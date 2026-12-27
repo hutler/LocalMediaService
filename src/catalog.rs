@@ -2,7 +2,7 @@ use crate::{Params, Shared, extensions};
 use axum::{
     Json,
     body::Body,
-    extract::{Query, State},
+    extract::{ConnectInfo, Query, State},
     http::{HeaderMap, StatusCode as Code, header::*},
     response::Response,
 };
@@ -11,15 +11,29 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::SeekFrom,
+    net::SocketAddr,
     path::{Path, PathBuf},
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
-pub(crate) const EXTS: &[&str] = &[
-    "mp4", "m4v", "mkv", "mov", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts",
-    "3gp", "ogv", "vob", "divx", "m2v",
-];
+// The catalog and the original-file response share one allowlist.
+pub(crate) fn video_mime(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "mp4" | "m4v" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        "avi" | "divx" => "video/x-msvideo",
+        "webm" => "video/webm",
+        "wmv" => "video/x-ms-wmv",
+        "flv" => "video/x-flv",
+        "mpg" | "mpeg" | "m2v" | "vob" => "video/mpeg",
+        "ts" | "mts" | "m2ts" => "video/mp2t",
+        "3gp" => "video/3gpp",
+        "ogv" => "video/ogg",
+        _ => return None,
+    })
+}
 pub(crate) fn skip(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -63,7 +77,7 @@ pub fn resolve(root: &Path, rel: &str, folder: bool) -> Result<PathBuf, Code> {
         }
     }
     if (folder && path.is_dir())
-        || (!folder && EXTS.contains(&extension(&path).as_str()) && path.is_file())
+        || (!folder && video_mime(&extension(&path)).is_some() && path.is_file())
     {
         Ok(path)
     } else {
@@ -168,7 +182,8 @@ pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<
                 let name = entry.file_name().into_string().ok()?;
                 if !valid(&name)
                     || skip(&meta)
-                    || (!meta.is_dir() && !EXTS.contains(&extension(&entry.path()).as_str()))
+                    || (!meta.is_dir()
+                        && (!meta.is_file() || video_mime(&extension(&entry.path())).is_none()))
                 {
                     return None;
                 }
@@ -210,17 +225,12 @@ fn range(raw: &str, len: u64) -> Option<(u64, u64)> {
 
 pub async fn file(
     State(app): State<Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Query(q): Query<Params>,
     headers: HeaderMap,
 ) -> Result<Response, Code> {
     let path = resolve(&app.root, &q.p, false)?;
-    let mime = match extension(&path).as_str() {
-        "webm" => "video/webm",
-        "ogv" => "video/ogg",
-        "mkv" => "video/x-matroska",
-        "mov" => "video/quicktime",
-        _ => "video/mp4",
-    };
+    let mime = video_mime(&extension(&path)).ok_or(Code::NOT_FOUND)?;
     let mut f = tokio::fs::File::open(path)
         .await
         .map_err(|_| Code::NOT_FOUND)?;
@@ -246,9 +256,10 @@ pub async fn file(
             .header(CONTENT_RANGE, format!("bytes {a}-{b}/{len}"));
     }
     let reader = ReaderStream::with_capacity(f.take(count), 128 * 1024);
+    let watch = app.monitor.watch(addr.ip(), &q.sid, 0.);
     Ok(res
         .header(CONTENT_LENGTH, count)
-        .body(Body::from_stream(reader))
+        .body(crate::monitor::Watch::body(reader, watch, false))
         .unwrap())
 }
 

@@ -49,6 +49,15 @@ public final class UpdateSourceTest {
     }
 
     public static void main(String[] args) throws Exception {
+        String other = Address.origin("192.168.1.10:8080");
+        require(other != null);
+        require(Discovery.automatic(Arrays.asList(other), null) == null);
+        require(Discovery.automatic(Arrays.asList(other), SERVER) == null);
+        require(Discovery.automatic(Arrays.asList("http://192.168.1.9:8081"), SERVER) == null);
+        require(SERVER.equals(Discovery.automatic(Arrays.asList(other, SERVER), SERVER)));
+        require(SERVER.equals(Discovery.automatic(java.util.Collections.emptyList(), SERVER)));
+        require(other.equals(Discovery.automatic(Arrays.asList(other), other)));
+
         URL.setURLStreamHandlerFactory(protocol -> !"http".equals(protocol) ? null : new URLStreamHandler() {
             protected URLConnection openConnection(URL u) { throw new AssertionError(); }
             protected URLConnection openConnection(URL u, Proxy proxy) {

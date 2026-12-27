@@ -25,6 +25,9 @@ fn local_server() {
     let dir = std::env::temp_dir().join(format!("local-media-test-{}-{port}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("clip.mp4"), b"abcdefghij").unwrap();
+    fs::write(dir.join("episode.TS"), b"abcdefghij").unwrap();
+    fs::write(dir.join("episode.avi"), b"abcdefghij").unwrap();
+    fs::write(dir.join("empty.mp4"), b"").unwrap();
     fs::write(dir.join("private.txt"), b"no").unwrap();
     fs::write(dir.join("clip.ru.srt"), b"subtitle").unwrap();
     fs::create_dir(dir.join("Видео")).unwrap();
@@ -167,4 +170,45 @@ fn local_server() {
     }
     assert!(partial.starts_with("HTTP/1.1 206") && partial.ends_with("def"));
     assert!(get("/file?p=clip.mp4", "Range: bytes=11-\r\n").starts_with("HTTP/1.1 416"));
+    for (name, mime) in [
+        ("episode.TS", "video/mp2t"),
+        ("episode.avi", "video/x-msvideo"),
+        ("clip.mp4", "video/mp4"),
+    ] {
+        let url = format!("/file?p={name}");
+        for (method, headers, status) in [
+            ("GET", "", 200),
+            ("HEAD", "", 200),
+            ("GET", "Range: bytes=3-5\r\n", 206),
+        ] {
+            let response = String::from_utf8(request(method, &url, headers)).unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status} ")));
+            assert!(response.contains(&format!("content-type: {mime}\r\n")));
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        let blocked = || get("/monitor", "").contains("x-localmedia-sleep-blocked: 1\r\n");
+        let wait_for = |expected| {
+            assert!((0..30).any(|_| blocked() == expected));
+        };
+        pulse(r#"{"id":"player","position":1}"#);
+        request("HEAD", "/file?p=clip.mp4&sid=player", "");
+        get("/file?p=empty.mp4&sid=player", "");
+        get("/file?p=clip.mp4&sid=other", "");
+        pulse(r#"{"id":"player","position":2}"#);
+        assert!(!blocked());
+        get("/file?p=clip.mp4&sid=player", "Range: bytes=0-5\r\n");
+        pulse(r#"{"id":"player","position":3}"#);
+        wait_for(true);
+        pulse(r#"{"id":"player","position":3,"paused":true}"#);
+        wait_for(false);
+        pulse(r#"{"id":"player","position":4}"#);
+        wait_for(true);
+        pulse(r#"{"id":"player","end":true}"#);
+        wait_for(false);
+        pulse(r#"{"id":"player","position":5}"#);
+        assert!(!blocked());
+    }
 }

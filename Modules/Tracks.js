@@ -83,8 +83,7 @@
   savePreference(storageKey,preference);
  }
  function subtitleKey(full){
-  // Standalone films in the same folder should not share subtitle settings.
-  return 'local-media.subtitles.'+(episode(full.split('/').pop())?seriesKey(full):JSON.stringify([full]));
+  return 'local-media.subtitles.'+seriesKey(full);
  }
  function rememberSub(index){
   var track=subs[index];

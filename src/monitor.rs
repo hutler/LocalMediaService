@@ -1,5 +1,6 @@
 use axum::{
     Json,
+    body::{Body, Bytes},
     extract::{ConnectInfo, State},
     http::StatusCode as Code,
     response::{IntoResponse, Response},
@@ -14,6 +15,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use tokio_stream::{Stream, StreamExt};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Profile {
@@ -117,6 +119,21 @@ struct Viewer {
     state: Option<Pulse>,
     seen: Instant,
     meter: Meter,
+    delivered_pc: Option<bool>,
+    progress: Option<Instant>,
+}
+impl Viewer {
+    fn report(&mut self, p: Pulse) {
+        self.seen = Instant::now();
+        // A buffered player may not need another range for many minutes.
+        // Only advancing playback can renew the sleep request during that time.
+        if p.paused || self.delivered_pc != Some(p.pc) {
+            self.progress = None;
+        } else if p.position > self.state.as_ref().map_or(0., |s| s.position) {
+            self.progress = Some(self.seen);
+        }
+        self.state = Some(p);
+    }
 }
 #[derive(Serialize)]
 pub struct Snapshot {
@@ -151,7 +168,7 @@ impl Monitor {
         *self.profile.lock().unwrap()
     }
     fn with_client<T>(&self, ip: IpAddr, id: &str, f: impl FnOnce(&mut Viewer) -> T) -> Option<T> {
-        if id.is_empty() || id.len() > 48 || !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+        if !valid_id(id) {
             return None;
         }
         let mut clients = self.clients.lock().unwrap();
@@ -164,17 +181,16 @@ impl Monitor {
             state: None,
             seen: Instant::now(),
             meter: Meter::default(),
+            delivered_pc: None,
+            progress: None,
         });
-        v.seen = Instant::now();
         Some(f(v))
     }
     pub fn watch(self: &Arc<Self>, ip: IpAddr, id: &str, start: f64) -> Option<Watch> {
-        let meter = Meter::default();
-        self.with_client(ip, id, |v| v.meter = meter.clone())?;
-        Some(Watch {
+        valid_id(id).then(|| Watch {
             monitor: self.clone(),
             key: (ip, id.to_owned()),
-            meter,
+            meter: Meter::default(),
             start,
         })
     }
@@ -212,8 +228,7 @@ impl Monitor {
             .lock()
             .unwrap()
             .values()
-            .filter(|v| v.state.as_ref().is_some_and(|s| !s.paused))
-            .filter_map(|v| SESSION_TTL.checked_sub(v.seen.elapsed()))
+            .filter_map(|v| SESSION_TTL.checked_sub(v.progress?.elapsed()))
             .max();
         let mut request = self.power.lock().unwrap();
         if remaining.is_none() {
@@ -237,6 +252,11 @@ impl Monitor {
     }
 }
 
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 48 && id.bytes().all(|c| c.is_ascii_alphanumeric())
+}
+
+#[derive(Clone)]
 pub struct Watch {
     monitor: Arc<Monitor>,
     key: Key,
@@ -244,6 +264,34 @@ pub struct Watch {
     start: f64,
 }
 impl Watch {
+    fn delivered(&self, pc: bool) {
+        self.monitor.with_client(self.key.0, &self.key.1, |v| {
+            if v.delivered_pc != Some(pc) {
+                v.progress = None;
+            }
+            v.delivered_pc = Some(pc);
+            v.meter = self.meter.clone();
+        });
+        #[cfg(windows)]
+        self.monitor.changed.notify_one();
+    }
+
+    // HEAD, failed encoders and empty responses never yield media bytes.
+    pub fn body(
+        stream: impl Stream<Item = std::io::Result<Bytes>> + Send + 'static,
+        mut watch: Option<Self>,
+        pc: bool,
+    ) -> Body {
+        Body::from_stream(stream.map(move |chunk| {
+            if chunk.as_ref().is_ok_and(|bytes| !bytes.is_empty())
+                && let Some(w) = watch.take()
+            {
+                w.delivered(pc);
+            }
+            chunk
+        }))
+    }
+
     fn wait(&self) -> bool {
         let profile = self.monitor.config();
         let clients = self.monitor.clients.lock().unwrap();
@@ -292,7 +340,7 @@ pub async fn pulse(
     let profile = monitor.config();
     let target = profile.target(&p);
     monitor
-        .with_client(addr.ip(), &p.id.clone(), |v| v.state = Some(p))
+        .with_client(addr.ip(), &p.id.clone(), |v| v.report(p))
         .ok_or(Code::BAD_REQUEST)?;
     #[cfg(windows)]
     monitor.changed.notify_one();
@@ -333,13 +381,15 @@ fn sleep_request_tracks_all_viewers() {
         buffer: 15,
     }));
     let ip = IpAddr::from([127, 0, 0, 1]);
-    let _watch = monitor.watch(ip, "tv", 0.).unwrap();
+    let tv = monitor.watch(ip, "tv", 0.).unwrap();
+    let browser = monitor.watch(ip, "browser", 0.).unwrap();
     let pulse = |id: &str, paused, pc| {
         monitor
             .with_client(ip, id, |v| {
-                v.state = Some(Pulse {
+                v.report(Pulse {
                     paused,
                     pc,
+                    position: v.state.as_ref().map_or(1., |p| p.position + 1.),
                     ..Default::default()
                 })
             })
@@ -349,7 +399,13 @@ fn sleep_request_tracks_all_viewers() {
     assert!(monitor.update_sleep().is_none());
     assert!(!monitor.preventing_sleep());
     pulse("tv", false, true);
+    assert!(!monitor.preventing_sleep());
+    tv.delivered(true);
+    pulse("tv", false, false);
+    assert!(!monitor.preventing_sleep());
+    pulse("tv", false, true);
     assert!(monitor.preventing_sleep());
+    browser.delivered(false);
     pulse("browser", false, false);
     pulse("tv", true, true);
     assert!(monitor.preventing_sleep());
@@ -362,7 +418,8 @@ fn sleep_request_tracks_all_viewers() {
         .lock()
         .unwrap()
         .values_mut()
-        .for_each(|v| v.seen -= SESSION_TTL);
+        .filter_map(|v| v.progress.as_mut())
+        .for_each(|t| *t -= SESSION_TTL);
     assert!(monitor.update_sleep().is_none());
     assert!(!monitor.preventing_sleep());
 }
@@ -387,6 +444,7 @@ fn buffer_is_scoped_to_the_transcode_session() {
     let ip = IpAddr::from([127, 0, 0, 1]);
     let viewer = |id: &str, buffer| {
         let watch = monitor.watch(ip, id, 0.).unwrap();
+        watch.delivered(true);
         watch.meter.lock().unwrap().time = 10.;
         monitor
             .with_client(ip, id, |v| {

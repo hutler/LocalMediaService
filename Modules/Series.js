@@ -13,7 +13,8 @@ function episode(name){
 }
 function seriesKey(full){
  var split=full.lastIndexOf('/'),dir=full.slice(0,split+1),ep=episode(full.slice(split+1));
- return JSON.stringify([dir,ep?ep.show:'']);
+ // Number-only episodes share a folder key. Standalone movies keep their own path.
+ return JSON.stringify(ep?[dir,ep.show]:[full]);
 }
 (function(){
  var box=document.createElement('div'),title=document.createElement('div'),go=document.createElement('button'),cancel=document.createElement('button');

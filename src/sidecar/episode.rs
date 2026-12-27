@@ -97,6 +97,15 @@ fn explicit(words: &[&str]) -> Option<(Episode, usize)> {
     None
 }
 
+pub(super) fn has_marker(label: &str) -> bool {
+    let lower = label.to_lowercase();
+    let words: Vec<_> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
+    (0..words.len()).any(|i| explicit(&words[i..]).is_some())
+}
+
 pub(super) fn parse(stem: &str) -> Option<(Episode, String)> {
     let lower = stem.to_lowercase();
     let split = |c: char| !c.is_alphanumeric();

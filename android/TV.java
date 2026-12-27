@@ -99,15 +99,16 @@ public final class TV extends Activity {
                 if (worker != search || isFinishing() || isDestroyed()) return;
                 search = null;
                 String saved = Address.origin(address);
-                if (auto && (servers.contains(saved) || servers.size() == 1 || (servers.isEmpty() && saved != null))) {
-                    connect(servers.size() == 1 ? servers.get(0) : saved);
+                String known = auto ? Discovery.automatic(servers, saved) : null;
+                if (known != null) {
+                    connect(known);
                     return;
                 }
                 boolean empty = servers.isEmpty();
                 hint.setText(!error.isEmpty() ? error : empty
                         ? "Сервер не найден. Проверьте подключение и запуск на ПК."
-                        : "Выберите медиасервер");
-                if (saved != null && !servers.contains(saved)) servers.add(saved);
+                        : "Сверьте адрес с окном на ПК и выберите медиасервер");
+                if (saved != null && !servers.contains(saved)) servers.add(0, saved);
                 for (String server : servers) {
                     String label = server.substring(7) + (server.equals(saved) ? "   ·   Последний" : "");
                     option(list, label, () -> connect(server));
@@ -149,8 +150,7 @@ public final class TV extends Activity {
         style(field, false);
         field.setOnFocusChangeListener(this::style);
         Button button = option(layout, "Подключиться", () -> {
-            address = field.getText().toString().trim();
-            String server = Address.origin(address);
+            String server = Address.origin(field.getText().toString());
             if (server == null) {
                 hint.setTextColor(0xffffb38c);
                 hint.setText("Укажите локальный IPv4 и порт, например 192.168.1.10:8080");

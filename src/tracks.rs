@@ -236,6 +236,27 @@ fn duration(log: &str) -> f64 {
         .filter(|t| t.is_finite() && *t > 0.)
         .unwrap_or_default()
 }
+pub fn has_input_stream(log: &str) -> bool {
+    log.lines()
+        .skip_while(|line| !line.starts_with("Input #0,"))
+        .any(|line| line.trim_start().starts_with("Stream #0:"))
+}
+
+#[test]
+fn probe_requires_a_stream_but_no_tags_or_duration() {
+    for bad in [
+        "",
+        "Invalid data found when processing input",
+        "Input #0, mov:\n  Duration: N/A",
+    ] {
+        assert!(!has_input_stream(bad));
+    }
+    for stream in ["Audio: aac", "Video: h264"] {
+        let log = format!("Input #0, mov:\r\n  Duration: N/A\r\n  Stream #0:0: {stream}");
+        assert!(has_input_stream(&log));
+    }
+}
+
 pub fn inspect(log: &str) -> Info {
     let mut info = Info {
         title: movie_title(log),

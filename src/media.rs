@@ -3,7 +3,7 @@ use crate::{
     tracks::{self, Info, Summary},
 };
 use axum::{
-    body::{Body, Bytes},
+    body::Bytes,
     http::{StatusCode as Code, header::CONTENT_TYPE},
     response::Response,
 };
@@ -208,8 +208,14 @@ impl Media {
             Kind::Caption(_) => (read(child.stdout.take().unwrap()).await?, Bytes::new()),
         };
         let status = child.wait().await.map_err(|_| Code::BAD_GATEWAY)?;
-        // ffmpeg -i intentionally has no output file and exits nonzero.
-        if kind != Kind::Info && !status.success() {
+        // A probe intentionally has no output file. Even a successful probe
+        // exits nonzero, but only a recognized input lists its streams.
+        let valid = if kind == Kind::Info {
+            tracks::has_input_stream(&String::from_utf8_lossy(&data))
+        } else {
+            status.success()
+        };
+        if !valid {
             return Err(Code::UNPROCESSABLE_ENTITY);
         }
         Ok((data, log))
@@ -383,6 +389,7 @@ impl Media {
                 w.meter.lock().unwrap().encoder = mode.to_string()
             }
             let (tx, rx) = mpsc::channel::<io::Result<Bytes>>(3);
+            let body = Watch::body(ReceiverStream::new(rx), plan.watch.clone(), true);
             tokio::spawn(async move {
                 let _permit = permit;
                 let send = async {
@@ -420,7 +427,7 @@ impl Media {
                 .header(CONTENT_TYPE, "video/mp4")
                 .header("X-Encoder", mode)
                 .header("X-Max-Height", plan.height)
-                .body(Body::from_stream(ReceiverStream::new(rx)))
+                .body(body)
                 .unwrap());
         }
         Err(Code::UNPROCESSABLE_ENTITY)

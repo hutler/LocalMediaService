@@ -8,6 +8,11 @@ import java.util.*;
 final class Discovery {
     static final int PORT = 40771;
 
+    // Discovery supplies candidates, never permission to load a new WebView origin.
+    static String automatic(List<String> found, String saved) {
+        return saved != null && (found.isEmpty() || found.contains(saved)) ? saved : null;
+    }
+
     static String parse(String nonce, DatagramPacket response) {
         if (response.getPort() != PORT || !(response.getAddress() instanceof Inet4Address)) return null;
         String data = new String(response.getData(), response.getOffset(), response.getLength(),

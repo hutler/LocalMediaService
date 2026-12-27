@@ -192,7 +192,7 @@ function start(usePC,at,paused){
  $('mode').textContent=pc?opts.mode:'Оригинал';
  $('mode').disabled=opts.locked;
  $('notice').textContent='Загрузка…';
- var url=pc?api('stream',file)+'&t='+at.toFixed(2)+opts.query:api('file',file);
+ var url=(pc?api('stream',file)+'&t='+at.toFixed(2):api('file',file))+opts.query;
  v.onloadedmetadata=function(){if(!pc&&at)v.currentTime=at;loadingAt=null;update()};
  if(!emit('source',{url:url,paused:paused}))v.src=url;
  if(!paused)play();

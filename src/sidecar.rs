@@ -1,5 +1,5 @@
 mod episode;
-use crate::catalog::{EXTS, skip, valid};
+use crate::catalog::{skip, valid, video_mime};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -36,8 +36,8 @@ fn suffix<'a>(stem: &'a str, video: &str) -> Option<&'a str> {
         return None;
     }
     let tag = rest.trim_matches(['.', ' ', '-', '_', '[', ']', '(', ')']);
-    // "Show.1" must not pick up "Show.1.2" or "Show.10".
-    if tag.starts_with(|c: char| c.is_ascii_digit()) {
+    // Episode identifiers belong to the video stem, not a language/studio label.
+    if tag.starts_with(|c: char| c.is_ascii_digit()) || episode::has_marker(tag) {
         return None;
     }
     Some(tag)
@@ -122,7 +122,7 @@ pub fn find(video: &Path) -> Files {
             let Some(base) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if folder == Folder::Video && EXTS.contains(&ext.as_str()) {
+            if folder == Folder::Video && video_mime(&ext).is_some() {
                 if let Some(ep) = target
                     && path.file_name() != video.file_name()
                     && let Some((other, _)) = episode::parse(base)
@@ -202,6 +202,33 @@ pub fn find(video: &Path) -> Files {
         exact.truncate(16);
     }
     found
+}
+
+#[test]
+fn movie_does_not_inherit_episode_tracks() {
+    let root = std::env::temp_dir().join(format!("local-media-prefix-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for stem in ["Show", "Show.S01E01"] {
+        for ext in ["mp4", "ru.srt", "ru.mka"] {
+            fs::write(root.join(format!("{stem}.{ext}")), b"").unwrap();
+        }
+    }
+    let movie = find(&root.join("Show.mp4"));
+    let episode = find(&root.join("Show.S01E01.mp4"));
+    fs::remove_dir_all(&root).unwrap();
+    for (stem, files) in [("Show", movie), ("Show.S01E01", episode)] {
+        assert_eq!(
+            files.audio,
+            vec![(root.join(format!("{stem}.ru.mka")), "ru".into())]
+        );
+        assert_eq!(
+            files.subtitles,
+            vec![(root.join(format!("{stem}.ru.srt")), "ru".into())]
+        );
+    }
+    assert_eq!(suffix("Show.E02.ru", "show"), None);
+    assert_eq!(suffix("Show.Серия 2.ru", "show"), None);
+    assert_eq!(suffix("Show.ru.Studio 5.1", "show"), Some("ru.Studio 5.1"));
 }
 
 #[test]
