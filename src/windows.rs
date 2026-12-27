@@ -374,8 +374,18 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
         let Some(win) = state.as_mut() else { return 0 };
         match msg {
             WM_INITDIALOG => unsafe {
-                win.icon = LoadIconW(GetModuleHandleW(null()), 2usize as _);
-                SendMessageW(h, WM_SETICON, ICON_BIG as usize, win.icon as isize);
+                let module = GetModuleHandleW(null());
+                let big = LoadIconW(module, 2usize as _);
+                SendMessageW(h, WM_SETICON, ICON_BIG as usize, big as isize);
+                win.icon = LoadImageW(
+                    module,
+                    2usize as _,
+                    IMAGE_ICON,
+                    GetSystemMetrics(SM_CXSMICON),
+                    GetSystemMetrics(SM_CYSMICON),
+                    0,
+                );
+                SendMessageW(h, WM_SETICON, ICON_SMALL as usize, win.icon as isize);
                 let mut size = RECT {
                     bottom: 16,
                     ..Default::default()
@@ -487,6 +497,9 @@ pub fn run(launch: bool) {
             crate::error(&std::io::Error::last_os_error().to_string());
         }
         if let Some(window) = WINDOW.with(|cell| cell.take()) {
+            if !window.icon.is_null() {
+                DestroyIcon(window.icon);
+            }
             DeleteObject(window.font);
         }
     }

@@ -163,7 +163,7 @@ public final class TV extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/2");
+        settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/3");
         page.setWebChromeClient(new WebChromeClient());
         final String home = server + "/";
         page.setWebViewClient(new WebViewClient() {
