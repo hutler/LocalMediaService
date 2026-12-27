@@ -48,6 +48,9 @@ impl Info {
 // Only the container's own metadata describes the movie. A later title can
 // belong to a chapter, a track, or the generated thumbnail's output stream.
 pub fn movie_title(log: &str) -> String {
+    tag(log, "title")
+}
+fn tag(log: &str, name: &str) -> String {
     let mut input = log
         .lines()
         .skip_while(|line| !line.starts_with("Input #0,"));
@@ -60,7 +63,7 @@ pub fn movie_title(log: &str) -> String {
         .find_map(|line| {
             let (key, value) = line.trim().split_once(':')?;
             let value = value.trim();
-            if !key.trim().eq_ignore_ascii_case("title")
+            if !key.trim().eq_ignore_ascii_case(name)
                 || value.is_empty()
                 || value.contains(char::REPLACEMENT_CHARACTER)
                 || value.contains(char::is_control)
@@ -70,6 +73,68 @@ pub fn movie_title(log: &str) -> String {
             Some(value.chars().take(256).collect())
         })
         .unwrap_or_default()
+}
+
+#[derive(Default, Clone, Serialize)]
+pub struct Summary {
+    pub title: String,
+    pub duration: f64,
+    pub year: String,
+    pub genre: String,
+    pub poster: bool,
+}
+pub fn summary(log: &str) -> Summary {
+    let year = ["date", "year"]
+        .iter()
+        .find_map(|name| {
+            let value = tag(log, name);
+            value
+                .get(..4)
+                .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    Summary {
+        title: movie_title(log),
+        duration: duration(log),
+        year,
+        genre: tag(log, "genre"),
+        poster: false,
+    }
+}
+
+// FFmpeg exposes MP4 artwork and Matroska image attachments as attached pictures.
+// Prefer the full front cover over thumbnails or a back cover.
+pub fn cover(log: &str) -> Option<usize> {
+    let input = log.split("\nStream mapping:").next()?;
+    input
+        .split("\n  Stream #0:")
+        .skip(1)
+        .filter_map(|block| {
+            let (index, desc) = block.lines().next()?.split_once(": Video: ")?;
+            if !desc.contains("(attached pic)") {
+                return None;
+            }
+            let id = index.split(['[', '(']).next()?.parse().ok()?;
+            let filename = block
+                .lines()
+                .find_map(|line| {
+                    let (k, v) = line.trim().split_once(':')?;
+                    k.trim()
+                        .eq_ignore_ascii_case("filename")
+                        .then(|| v.trim().to_ascii_lowercase())
+                })
+                .unwrap_or_default();
+            let rank = match filename.split('.').next()? {
+                "cover" | "poster" | "front" => 0,
+                "small_cover" | "cover_land" => 1,
+                _ if filename.contains("back") => 3,
+                _ => 2,
+            };
+            Some((rank, id))
+        })
+        .min()
+        .map(|(_, id)| id)
 }
 
 fn title(block: &str) -> String {
@@ -118,13 +183,16 @@ fn clock(raw: &str) -> Option<f64> {
     )
 }
 
+fn duration(log: &str) -> f64 {
+    log.lines()
+        .find_map(|line| clock(line.trim().strip_prefix("Duration: ")?.split(',').next()?))
+        .filter(|t| t.is_finite() && *t > 0.)
+        .unwrap_or_default()
+}
 pub fn inspect(log: &str) -> Info {
     let mut info = Info {
         title: movie_title(log),
-        duration: log
-            .lines()
-            .find_map(|line| clock(line.trim().strip_prefix("Duration: ")?.split(',').next()?))
-            .unwrap_or_default(),
+        duration: duration(log),
         ..Info::default()
     };
     info.chapters = chapters(log, info.duration);
@@ -182,6 +250,31 @@ pub fn inspect(log: &str) -> Info {
         info.audio = t.codec.clone()
     }
     info
+}
+
+#[test]
+fn artwork_uses_input_video_attachments_only() {
+    let input = "Input #0, mov:\n  Metadata:\n    date : 2023-08-03\n    GENRE : Драма\n  Duration: 00:01:04.25, bitrate: 300 kb/s\n  Stream #0:0: Video: mjpeg\n  Stream #0:2: Audio: aac";
+    assert_eq!(cover(input), None);
+    let meta = summary(input);
+    assert_eq!(
+        (meta.year.as_str(), meta.genre.as_str(), meta.duration),
+        ("2023", "Драма", 64.25)
+    );
+    let mp4 = format!("{input}\n  Stream #0:3[0x0](und): Video: png (attached pic)");
+    assert_eq!(cover(&mp4), Some(3));
+    assert_eq!(
+        cover(&format!(
+            "{mp4}\n  Stream #0:5: Video: mjpeg (attached pic)\n    Metadata:\n      filename : Cover.JPG"
+        )),
+        Some(5)
+    );
+    assert_eq!(
+        cover(&format!(
+            "{input}\nStream mapping:\n  Stream #0:0: Video: png (attached pic)"
+        )),
+        None
+    );
 }
 
 #[test]

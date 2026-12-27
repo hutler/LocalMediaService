@@ -89,7 +89,20 @@ async fn info(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json
 }
 async fn title(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<String>, Code> {
     let file = catalog::resolve(&app.root, &q.p, false)?;
-    Ok(Json(app.media.title(&file).await?))
+    Ok(Json(app.media.summary(&file).await?.title))
+}
+async fn summary(
+    State(app): State<Shared>,
+    Query(q): Query<Params>,
+) -> Result<Json<crate::tracks::Summary>, Code> {
+    let file = catalog::resolve(&app.root, &q.p, false)?;
+    Ok(Json(app.media.summary(&file).await?))
+}
+async fn mascot() -> ([(&'static str, &'static str); 1], &'static [u8]) {
+    (
+        [("content-type", "image/webp")],
+        include_bytes!("../android/res/drawable-xxxhdpi/mascot.webp"),
+    )
 }
 async fn thumb(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Response, Code> {
     let path = catalog::resolve(&app.root, &q.p, false)?;
@@ -150,6 +163,8 @@ impl Server {
         });
         let router = extensions::routes(Router::new())
             .route("/", get(home))
+            .route("/mascot.webp", get(mascot))
+            .route("/summary", get(summary))
             .route("/list", get(catalog::list))
             .route("/file", get(catalog::file))
             .route("/thumb", get(thumb))

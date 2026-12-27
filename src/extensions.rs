@@ -123,6 +123,14 @@ pub fn html() -> Bytes {
     let css = MODULES.iter().map(|m| m.css).collect::<Vec<_>>().join("\n");
     let js = MODULES.iter().map(|m| m.js).collect::<Vec<_>>().join("\n");
     include_str!("../index.html")
+        .replace(
+            "/* catalog scripts */",
+            include_str!("../Modules/Catalog.js"),
+        )
+        .replace(
+            "/* catalog styles */",
+            include_str!("../Modules/Catalog.css"),
+        )
         .replace("/* extension styles */", &css)
         .replace("/* extension scripts */", &js)
         .into()

@@ -66,11 +66,19 @@ fn local_server() {
             && html.contains("id=\"tvUpdate\"")
             && html.contains("id=\"catalog\"")
             && html.contains("folderIcon")
+            && html.contains("id=\"sidebar\"")
+            && html.contains("id=\"details\"")
+            && html.contains("function toggleBranch")
+            && html.contains(".art.poster")
+            && !html.contains("/* catalog scripts */")
             && html.contains("X-LocalMediaTV-Code")
             && html.contains(".watch.watched")
             && html.contains("href=\"/LocalMediaTV.apk\"")
             && !html.contains("/* extension scripts */")
     );
+    assert!(raw("/mascot.webp", "").ends_with(include_bytes!(
+        "../android/res/drawable-xxxhdpi/mascot.webp"
+    )));
     let head = String::from_utf8(request("HEAD", "/LocalMediaTV.apk", "")).unwrap();
     assert!(head.starts_with("HTTP/1.1 200"));
     assert!(head.contains(concat!("x-localmediatv-code: ", env!("TV_CODE"), "\r\n")));
@@ -111,6 +119,9 @@ fn local_server() {
         "/title?p=private.txt",
         "/title?p=..%2Fclip.mp4",
         "/title?p=outside",
+        "/summary?p=..%2Fclip.mp4",
+        "/summary?p=private.txt",
+        "/thumb?p=..%2Fclip.mp4",
         "/list?p=outside",
         "/list?p=..",
     ] {

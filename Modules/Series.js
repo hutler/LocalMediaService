@@ -48,7 +48,7 @@ function seriesKey(full){
   var split=file.lastIndexOf('/'),ep=episode(file.slice(split+1)),id=active;
   next=null;dir=split<0?'':file.slice(0,split);
   if(!ep)return;
-  if(path===dir)findNext(catalog,ep);
+  if(path===dir&&path!==continuing)findNext(catalog,ep);
   else fetchJson('list',dir).then(function(data){
    if(id===active)findNext(data.entries,ep);
   }).catch(function(){});
@@ -59,11 +59,9 @@ function seriesKey(full){
  function advance(){
   if(!next||box.hidden)return;
   var entry=next,full=(dir?dir+'/':'')+entry.name,button=lastButton;
-  if(dir===path){
-   var videos=$('videos').children;
-   for(var i=0;i<videos.length;i++)if(videos[i].entry===entry){button=videos[i];break}
-   selected[dir]=entry.name;
-  }
+  var videos=$('videos').children;
+  for(var i=0;i<videos.length;i++)if(videos[i].full===full){button=videos[i];break}
+  selected[path]=full;
   stopMovie();
   history.replaceState({movie:full,dir:path},'','#play');
   openMovie(full,entry.name,button,0,entry);
@@ -88,7 +86,7 @@ function seriesKey(full){
  });
  v.addEventListener('playing',dismiss);
  modules.push({
-  sort:sort,listed:function(data){catalog=data.entries},
+  sort:sort,listed:function(data){if(data.root)catalog=data.entries},
   open:opened,close:function(){dismiss();next=null},
   busy:function(){return !box.hidden},
   key:function(key){

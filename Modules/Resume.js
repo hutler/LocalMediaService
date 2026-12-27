@@ -78,10 +78,10 @@
   $('resumeTime').textContent=mark.time?clock(mark.time):'';
  }
  function decorate(card,mark,here){
-  var art=card.firstChild,details=card.lastChild;
+  var art=card.firstChild,details=card.lastChild.lastChild;
   var old=art.querySelector('.watch');
   if(old)old.remove();
-  details.textContent=bytes(card.entry.size);
+  details.textContent=subtitle(card.entry);
   details.className='';
   if(!mark&&!here)return;
   var badge=document.createElement('span');
@@ -102,37 +102,63 @@
   }else if(here)badge.innerHTML='<em>Следующая</em>';
   art.appendChild(badge);
  }
- function render(focus){
+ var done=0;
+ function render(focus,start){
   var key=path?folderKey(path):lastKey,mark=read(key);
-  var cards=$('videos').children,done=0,match=null,id=request,first=document.activeElement;
+  if(path&&path!==continuing){
+   var latest=read(lastKey);
+   if(valid(latest)&&latest.file.indexOf(path+'/')===0){key=lastKey;mark=latest}
+  }
+  var cards=$('videos').children,match=null,id=request,first=document.activeElement;
   if(!valid(mark))mark=null;
-  showTarget(null);
-  for(var i=0;i<cards.length;i++){
-   var card=cards[i],entry=card.entry,full=inDir(path,entry.name);
+  if(!start){done=0;showTarget(null)}
+  for(var i=start||0;i<cards.length;i++){
+   var card=cards[i],entry=card.entry,full=card.full;
    var stored=progress(full,entry),here=mark&&mark.file===full&&matches(mark,entry);
+   card.mark=stored;
    if(here)match=card;
    if(stored&&stored.done)done++;
    if(stored||here||card.watchedBefore)decorate(card,stored,here);
    card.watchedBefore=!!(stored||here);
   }
-  $('nv').textContent=done?'Просмотрено '+done+' из '+cards.length:cards.length;
-  if(!mark)return;
+  $('nv').textContent=done?'✓ '+done+' / '+cards.length:cards.length;
+  $('nv').title='Просмотрено '+done+' из '+cards.length;
+  if(!mark||start)return;
   function verify(entry){
    if(request!==id||!player.hidden)return;
    if(!matches(mark,entry)){write(key,null);return}
    showTarget(mark,entry);
    if(focus&&document.activeElement===first){
     if(match)lastCard=match;
-    focusCard(button);
+    if(button.offsetWidth)focusCard(button);
    }
   }
-  if(folder(mark.file)===path)verify(match&&match.entry);
-  else if(!path){
+  if(match||folder(mark.file)===path)verify(match&&match.entry);
+  else if(key===lastKey){
    fetch(api('entry',mark.file)).then(function(r){
     if(r.status===404)verify(null);
     else if(r.ok)return r.json().then(verify);
    }).catch(function(){});
   }
+ }
+ function bookmarks(result){
+  var keys=Object.keys(memory);
+  try{keys=keys.concat(Object.keys(localStorage))}catch(e){}
+  keys.forEach(function(key){
+   if(key.indexOf(historyKey)!==0)return;
+   var mark=read(key);
+   if(valid(mark)&&mark.time&&!mark.done&&key===historyKey+mark.file)result[mark.file]=true;
+  });
+ }
+ function toggleMark(card){
+  var full=card.full,entry=card.entry,dir=folder(full);
+  var done=!(card.mark&&card.mark.done);
+  write(historyKey+full,done?{file:full,time:0,done:true,size:entry.size,stamp:entry.stamp}:null);
+  [lastKey,folderKey(dir)].forEach(function(key){
+   var mark=read(key);
+   if(mark&&mark.file===full)write(key,null);
+  });
+  render(false);
  }
  button.onclick=function(){
   if(!target||button.hidden)return;
@@ -140,7 +166,12 @@
   openMovie(target.file,button.entry.name,button,target.time);
  };
  modules.push({
-  listed:function(){render(true)},returned:function(){render(false)},
+  bookmarks:bookmarks,mark:toggleMark,
+  unfinished:function(item){
+   var mark=progress(item.full,item.entry);
+   return !!(mark&&mark.time&&!mark.done);
+  },
+  listed:function(data){render(data.initial,data.start)},returned:function(){render(false)},
   open:function(entry){current=entry;playing=false;lastWrite=0},
   finished:finished,
   close:function(){save();current=null;playing=false}

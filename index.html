@@ -14,46 +14,17 @@ body{margin:0;color:#f5f8fc;background:#0b1017 radial-gradient(ellipse at 16% -1
 button{color:inherit;font:inherit;border:0;cursor:pointer;background:none;padding:0;text-align:left;border-radius:.72em;outline:none}
 button:focus,input:focus,a:focus{outline:4px solid var(--accent);outline-offset:5px}
 button:focus{box-shadow:0 0 0 5px #0b1017}
-.videos button:focus{background:#203640;color:var(--accent)}
-.grid button:focus .name{color:var(--accent)}
-button:hover{background:#263442}
 svg{width:1.35em;height:1.35em;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-main{height:100%;height:100dvh;display:flex;flex-direction:column}
-header{flex:none;padding:1.35em 5% 1.1em;border-bottom:1px solid #ffffff14}
-#catalog{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 5% 4em;scroll-padding:1.2em 0;overscroll-behavior:contain}
-header,.folders button,.controls,.pill,.title{display:flex;align-items:center}
-#refresh{margin-left:auto}
+.controls,.pill,.title{display:flex;align-items:center}
 #apk{color:var(--accent);text-decoration:none;border-radius:.72em;margin-left:.7em}
 #apk:hover{background:#263442}
 #tvUpdate{gap:.65em;margin-left:.85em;color:#ffda99;background:#392c23}
 #tvUpdate:hover,#tvUpdate:focus{background:#543c26}
 #tvUpdate b{display:grid;place-items:center;width:1.35em;height:1.35em;border-radius:50%;background:#ffca76;color:#281708;font:bold 1.18em/1 Arial,sans-serif}
 #tvHelp{margin:.75em 5%;padding:1em 1.2em;background:#1c2732;border-radius:.72em;overflow-wrap:anywhere}
-#resume{width:100%;margin-top:1.45em;padding:1em 1.15em;background:#183338;gap:1em}
-#resume b{color:var(--accent)}
-#resume .name{flex:1}
-#resumeTime{font-variant-numeric:tabular-nums;color:#c5dedf}
-@media(max-width:620px){header{flex-wrap:wrap;row-gap:.85em}#heading{flex:1 1 36%}#apk,#tvUpdate{margin-left:auto}}
 .pill{background:#1c2732;padding:.65em 1em;font-size:.94em;font-weight:500;white-space:nowrap}
 .pill svg{margin-right:.5em}
-h1{min-width:0;font-size:2em;letter-spacing:-.035em;margin:0 .6em 0 0;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#back{margin-right:1em;padding:.6em}
-h2{font-size:1.19em;margin:1.35em 0 .85em;font-weight:600}
-h2 span{color:var(--muted);font-size:.84em;margin-left:.65em;font-weight:400}
-.grid{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:1.5em 1.25em}
-.folders button{background:#192430;padding:.88em 1em;box-shadow:inset 0 0 0 1px #ffffff0a}
-.folders button:hover,.folders button:focus{background:#203640}
-.folders button{min-width:0}
-.folders svg{stroke:none;width:2.1em;height:1.85em;margin-right:.8em;color:var(--accent)}
 .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;font-weight:550}
-.videos button{min-width:0;padding-bottom:.35em}
-.art{position:relative;background:linear-gradient(125deg,#203b44,#18202d);padding-bottom:56.25%;border-radius:.7em;overflow:hidden}
-.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.art svg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:2em;height:2em;color:#ffffff99}
-.art b{position:absolute;bottom:.7em;left:.8em;font-size:.72em;font-weight:600;letter-spacing:.04em;border-radius:.35em;background:#070a0dd9;padding:.27em .58em}
-.videos .name{margin:.65em .3em .14em}
-small{display:block;color:var(--muted);margin:0 .35em;font-size:.85em}
-#message{margin:2em 0;color:var(--muted)}
 #player,video{position:fixed;inset:0;width:100%;height:100%;background:#000}
 #player{z-index:2}
 .title,.controls,#notice{position:absolute;left:0;right:0;z-index:1}
@@ -75,12 +46,10 @@ small{display:block;color:var(--muted);margin:0 .35em;font-size:.85em}
 #notice{top:44%;text-align:center;text-shadow:0 2px 6px black;pointer-events:none}
 .quiet .title,.quiet .controls{opacity:0;pointer-events:none}
 .quiet{cursor:none}
-@media(min-width:1650px){:root{--columns:5}}
-@media(max-width:980px){:root{--columns:3}}
-@media(max-width:720px){:root{--columns:2}.grid{gap:1.1em}
-header{padding-block:.95em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em}
+@media(max-width:720px){.pill{font-size:.88em}
 .hint{display:none}
 .controls,.title{padding:1em 4%;font-size:.85em}#seekWrap{margin:0 .7em}#time{margin:0}#backText{display:none}.title .pill svg{margin:0}}
+/* catalog styles */
 /* extension styles */
 </style>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true">
@@ -92,20 +61,43 @@ header{padding-block:.95em}h1{font-size:1.55em}.pill,.folders button{font-size:.
 <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
 </defs></svg>
 <main id="library">
+<aside id="sidebar">
+<div class="brand"><img src="/mascot.webp" alt="">Медиатека<button id="dismiss" aria-label="Закрыть папки">×</button></div>
+<nav aria-label="Медиатека">
+<button id="all" class="location"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m10 9 5 3-5 3Z" fill="currentColor"/></svg>Все видео</button>
+<button id="continue" class="location"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7.3M3 5v6h6M12 7v5l3 2"/></svg>Продолжить</button>
+<h2>Папки</h2><div id="folders"></div>
+</nav>
+<button id="resume" hidden><b id="resumeAction">▶ Продолжить</b><span id="resumeName" class="name"></span><span id="resumeTime"></span></button>
+<div class="keys"><kbd>← →</kbd> Переход　<kbd>OK</kbd> Выбор</div>
+</aside>
+<div id="shade" hidden></div>
+<div class="content">
 <header>
+<button id="menu" aria-label="Папки"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
 <button id="back" class="pill" hidden aria-label="На уровень выше"><svg><use href="#i-back"/></svg></button>
-<h1 id="heading">Медиатека</h1>
-<button class="pill" id="refresh"><svg><use href="#i-refresh"/></svg>Обновить</button>
+<div class="heading" aria-live="polite"><small id="crumb"></small><div><h1 id="heading">Все видео</h1><span id="nv"></span></div></div>
+<div class="modes">
+<button id="tiles" aria-label="Плитки" title="Плитки"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+<button id="rows" aria-label="Список" title="Список"><svg viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3"/></svg></button>
+</div>
+<button class="pill" id="refresh" title="Обновить" aria-label="Обновить"><svg><use href="#i-refresh"/></svg></button>
 <button class="pill" id="tvUpdate" hidden><b aria-hidden="true">!</b><span>Обновить приложение</span></button>
-<a class="pill" id="apk" href="/LocalMediaTV.apk" download="LocalMediaTV.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Android TV · Скачать APK</a>
+<a class="pill" id="apk" aria-label="Android TV · Скачать APK" title="Android TV · Скачать APK" href="/LocalMediaTV.apk" download="LocalMediaTV.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Android TV · Скачать APK</span></a>
 </header>
 <p id="tvHelp" role="status" hidden></p>
 <div id="catalog">
-<button id="resume" class="pill" hidden><b id="resumeAction">▶ Продолжить</b><span id="resumeName" class="name"></span><span id="resumeTime"></span></button>
-<div id="message">Открываем папку…</div>
-<section hidden><h2>Папки<span id="nf"></span></h2><div class="grid folders" id="folders"></div></section>
-<section hidden><h2>Видео<span id="nv"></span></h2><div class="grid videos" id="videos"></div></section>
-</div>
+<div id="message" role="status">Открываем папку…</div>
+<div class="videos" id="videos"></div><div id="more" role="status"></div>
+</div></div>
+<div id="details" hidden>
+<section role="dialog" aria-modal="true" aria-labelledby="movieName">
+<button id="cancelDetails" aria-label="Закрыть">×</button>
+<div id="movieArt"></div>
+<div class="description"><small id="movieMeta"></small><h2 id="movieName"></h2>
+<small id="moviePath"></small><p id="movieProgress"></p>
+<button id="watch"></button><button id="restart">С начала</button><button id="mark"></button>
+</div></section></div>
 </main>
 <div id="player" hidden>
 <video id="video" playsinline></video>
@@ -129,11 +121,6 @@ function emit(event,data){
  return modules.some(function(m){return m[event]&&m[event](data)===true});
 }
 function icon(id){return '<svg><use href="#i-'+id+'"/></svg>'}
-// Inline paths also render in TV browsers without SVG sprite support.
-var folderIcon='<svg viewBox="0 0 32 28" aria-hidden="true">'+
- '<path fill="#239b86" d="M1 6a3 3 0 0 1 3-3h7l4 4h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3z"/>'+
- '<rect fill="#cefff0" x="4" y="9" width="23" height="9" rx="1.5"/>'+
- '<path fill="currentColor" d="M6 12h23a2 2 0 0 1 2 2.5l-2 8A3.3 3.3 0 0 1 26 25H4a2.5 2.5 0 0 1-2.5-3l1.6-7.5A3 3 0 0 1 6 12z"/></svg>';
 function api(route,p){return '/'+route+'?p='+encodeURIComponent(p)}
 function fetchJson(route,p){return fetch(api(route,p)).then(function(r){if(!r.ok)throw Error();return r.json()})}
 // File names stay authoritative for navigation, playback, episodes and history.
@@ -152,85 +139,7 @@ function movieLabel(el,full,entry,prefix){
  });
 }
 function bytes(n){return n>=1073741824?(n/1073741824).toFixed(1)+' ГБ':Math.max(1,Math.round(n/1048576))+' МБ'}
-function navigate(p){history.pushState({dir:p},'','#'+encodeURIComponent(p));list(p)}
-function up(){if(path)history.back()}
-function columns(){return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--columns'),10)||4}
-function focusCard(b,vertical){
- if(!b)return;
- if(b.parentNode===$('folders')||b.parentNode===$('videos')){
-  lastCard=b;
-  if(!vertical)column=b.indexInGrid%columns();
-  selected[path]=b.title;
- }
- b.focus();
-}
-function list(p){
- var id=++request;
- path=p;lastCard=null;
- $('heading').title=$('heading').textContent=p?p.split('/').pop():'Медиатека';
- $('catalog').scrollTop=0;
- $('back').hidden=!p;
- $('apk').hidden=!!p||tvApp;
- $('resume').hidden=true;
- var folders=$('folders'), videos=$('videos'), msg=$('message');
- folders.innerHTML=videos.innerHTML='';
- folders.parentNode.hidden=videos.parentNode.hidden=true;
- msg.hidden=false;msg.textContent='Открываем папку…';
- fetchJson('list',p).then(function(data){
-  if(id!==request)return;
-  ff=data.ffmpeg;
-  emit('catalog',data.modules);
-  emit('sort',data.entries);
-  var focus=null;
-  data.entries.forEach(function(entry){
-   var folder=entry.size===null, name=entry.name, full=(p?p+'/':'')+name;
-   var b=document.createElement('button');b.title=name;b.entry=entry;
-   b.indexInGrid=(folder?folders:videos).childElementCount;
-   if(folder){
-    b.innerHTML=folderIcon+'<span class="name"></span>';
-    b.lastChild.textContent=name;folders.appendChild(b);
-   }else{
-    var cut=name.lastIndexOf('.');
-    b.innerHTML='<div class="art">'+icon('play')+'<b></b></div><span class="name"></span><small></small>';
-    b.querySelector('b').textContent=name.slice(cut+1).toUpperCase();
-    b.querySelector('.name').textContent=name;
-    b.lastChild.textContent=bytes(entry.size);
-    if(ff){
-     var img=new Image();img.loading='lazy';img.alt='';
-     img.onload=img.onerror=function(e){
-      if(e.type==='error')img.remove();
-      if(id===request)movieLabel(b.querySelector('.name'),full,entry);
-     };
-     b.firstChild.insertBefore(img,b.querySelector('b'));
-     img.src=api('thumb',full)+'&v='+entry.stamp;
-    }
-    videos.appendChild(b);
-   }
-   if(selected[p]===name)focus=b;
-   b.onclick=function(){
-    selected[p]=name;
-    if(folder){navigate(full);return}
-    history.pushState({movie:full,dir:p},'','#play');
-    openMovie(full,name,b);
-   };
-  });
-  $('nf').textContent=folders.children.length;$('nv').textContent=videos.children.length;
-  folders.parentNode.hidden=!folders.childElementCount;videos.parentNode.hidden=!videos.childElementCount;
-  msg.hidden=!!data.entries.length;msg.textContent='В этой папке нет видео и вложенных папок.';
-  focusCard(focus||folders.firstChild||videos.firstChild||($('back').hidden?$('refresh'):$('back')));
-  emit('listed',data);
- }).catch(function(){if(id===request){msg.hidden=false;msg.textContent='Папка недоступна. Проверьте сервер и нажмите «Обновить».';$('refresh').focus()}});
-}
-$('refresh').onclick=function(){list(path)};
-$('back').onclick=up;
-window.onpopstate=function(e){
- var state=e.state||{};
- if(!player.hidden){closeMovie();if(state.dir===path)return}
- if(state.movie&&path===state.dir&&lastButton&&lastButton.isConnected){
-  openMovie(state.movie,state.movie.split('/').pop(),lastButton);return;
- }
- list(state.dir||'');
-};
+/* catalog scripts */
 function clock(seconds){
  var t=Math.floor(seconds||0), m=Math.floor(t/60);
  function two(n){return ('0'+n).slice(-2)}
@@ -321,7 +230,9 @@ function closeMovie(){
  else if(document.webkitFullscreenElement)document.webkitExitFullscreen();
  player.hidden=true;$('library').hidden=false;
  emit('returned');
- if(lastButton.hidden)lastButton=lastCard||$('refresh');
+ if(path===continuing){list(path);return}
+ fill();
+ if(lastButton.hidden||!lastButton.offsetWidth)lastButton=lastCard||videos.firstChild||$('refresh');
  focusCard(lastButton);
  // Some TV browsers reset focus after completing a history transition.
  requestAnimationFrame(function(){
@@ -380,43 +291,6 @@ function fullscreenChanged(){
 }
 document.addEventListener('fullscreenchange',fullscreenChanged);
 document.addEventListener('webkitfullscreenchange',fullscreenChanged);
-function move(key){
- var from=document.activeElement, folders=$('folders'), videos=$('videos');
- var resume=$('resume');
- var n=columns(), i=from.indexInGrid, grid=from.parentNode;
- if(i===undefined){
-  if(from===resume){
-   if(key==='ArrowUp')focusCard($('refresh'));
-   if(key==='ArrowDown')focusCard(lastCard||folders.firstChild||videos.firstChild);
-   return;
-  }
-  var extra=$('tvUpdate').hidden?$('apk'):$('tvUpdate');
-  if(key==='ArrowLeft'&&from===extra)focusCard($('refresh'));
-  else if(key==='ArrowLeft'&&path)focusCard($('back'));
-  if(key==='ArrowRight'&&from!==extra)focusCard(from===$('refresh')&&!extra.hidden?extra:$('refresh'));
-  if(key==='ArrowDown')focusCard(!resume.hidden?resume:lastCard||folders.firstChild||videos.firstChild);
-  return;
- }
- var items=grid.children, col=i%n, row=i-col;
- if(key==='ArrowLeft'||key==='ArrowRight'){
-  if(key==='ArrowLeft'&&col>0)focusCard(items[i-1]);
-  if(key==='ArrowRight'&&col<n-1)focusCard(items[i+1]);
-  return;
- }
- // Keep the intended column through short rows and section boundaries.
- if(key==='ArrowUp'){
-  if(row>0)row-=n;
-  else if(grid===videos&&folders.childElementCount){
-   items=folders.children;row=Math.floor((items.length-1)/n)*n;
-  }else{
-   lastCard=from;
-   focusCard(!resume.hidden?resume:path&&col<n/2?$('back'):$('refresh'));return;
-  }
- }else if(row+n<items.length)row+=n;
- else if(grid===folders&&videos.childElementCount){items=videos.children;row=0}
- else return;
- focusCard(items[Math.min(row+column,items.length-1)],true);
-}
 var remote={
  8:'Back',13:'Enter',27:'Back',32:' ',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',
  179:'MediaPlayPause',413:'MediaStop',415:'MediaPlay',19:'MediaPause',417:'MediaFastForward',
@@ -453,7 +327,9 @@ $('fullscreen').hidden=tvApp;
 function mediaRemote(key){
  if(!player.hidden){
   return emit('key',key)||playerKey(key);
- }else if(key==='Back'&&path)up();
+ }else if(!$('details').hidden)return detailsKey(key);
+ else if(key==='Back'&&drawer())hideTree();
+ else if(key==='Back'&&path)up();
  else if(/^Arrow(Left|Right|Up|Down)$/.test(key))move(key);
  else if(key==='Enter'&&(document.activeElement.tagName==='BUTTON'||document.activeElement===$('apk')))document.activeElement.click();
  else return false;

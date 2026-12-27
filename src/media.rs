@@ -1,6 +1,6 @@
 use crate::{
     monitor::Watch,
-    tracks::{self, Info},
+    tracks::{self, Info, Summary},
 };
 use axum::{
     body::{Body, Bytes},
@@ -35,7 +35,16 @@ struct Item {
     changed: SystemTime,
     kind: Kind,
     bytes: Bytes,
-    title: String,
+    summary: Summary,
+}
+impl Item {
+    fn cost(&self) -> usize {
+        self.bytes.len()
+            + self.summary.title.len()
+            + self.summary.year.len()
+            + self.summary.genre.len()
+            + 512
+    }
 }
 #[derive(Default)]
 struct Cache {
@@ -44,13 +53,13 @@ struct Cache {
 }
 impl Cache {
     fn add(&mut self, item: Item) {
-        let cost = item.bytes.len() + item.title.len() + 512;
+        let cost = item.cost();
         if cost > LIMIT {
             return;
         }
         while self.size + cost > LIMIT {
             if let Some(old) = self.items.pop_front() {
-                self.size -= old.bytes.len() + old.title.len() + 512
+                self.size -= old.cost()
             }
         }
         self.size += cost;
@@ -101,24 +110,37 @@ impl Media {
         .arg(path);
     }
 
-    async fn capture(&self, path: &Path, kind: Kind, seek: &str) -> Result<(Bytes, String), Code> {
+    async fn capture(
+        &self,
+        path: &Path,
+        kind: Kind,
+        seek: &str,
+        artwork: Option<usize>,
+    ) -> Result<(Bytes, Bytes), Code> {
         let mut cmd = self.command()?;
         if matches!(kind, Kind::Caption(_)) {
             cmd.args(["-loglevel", "error"]).stderr(Stdio::null());
         }
         if kind == Kind::Preview {
-            cmd.args(["-ss", seek, "-threads", "2"]);
+            if artwork.is_none() {
+                cmd.args(["-ss", seek]);
+            }
+            cmd.args(["-threads", "2"]);
         }
         Self::input(&mut cmd, path);
         match kind {
             Kind::Preview => {
                 cmd.args([
                     "-map",
-                    "0:V:0",
+                    &artwork.map_or_else(|| "0:V:0".to_owned(), |id| format!("0:{id}")),
                     "-frames:v",
                     "1",
                     "-vf",
-                    "scale=400:226:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                    if artwork.is_some() {
+                        "scale=480:720:force_original_aspect_ratio=decrease:force_divisible_by=2"
+                    } else {
+                        "scale=400:226:force_original_aspect_ratio=decrease:force_divisible_by=2"
+                    },
                     "-q:v",
                     "4",
                     "-c:v",
@@ -157,7 +179,7 @@ impl Media {
             }
             Ok(data.into())
         }
-        let (data, title) = match kind {
+        let (data, log) = match kind {
             Kind::Preview => {
                 // Drain both pipes concurrently. The thumbnail job already reads the
                 // container metadata, so the catalog needs no extra FFmpeg process.
@@ -165,17 +187,17 @@ impl Media {
                     read(child.stdout.take().unwrap()),
                     read(child.stderr.take().unwrap())
                 )?;
-                (jpeg, tracks::movie_title(&String::from_utf8_lossy(&log)))
+                (jpeg, log)
             }
-            Kind::Info => (read(child.stderr.take().unwrap()).await?, String::new()),
-            Kind::Caption(_) => (read(child.stdout.take().unwrap()).await?, String::new()),
+            Kind::Info => (read(child.stderr.take().unwrap()).await?, Bytes::new()),
+            Kind::Caption(_) => (read(child.stdout.take().unwrap()).await?, Bytes::new()),
         };
         let status = child.wait().await.map_err(|_| Code::BAD_GATEWAY)?;
         // ffmpeg -i intentionally has no output file and exits nonzero.
         if kind != Kind::Info && !status.success() {
             return Err(Code::UNPROCESSABLE_ENTITY);
         }
-        Ok((data, title))
+        Ok((data, log))
     }
 
     async fn cached(&self, path: &Path, kind: Kind) -> Result<Bytes, Code> {
@@ -210,16 +232,37 @@ impl Media {
         } else {
             12
         };
-        let (data, title) = timeout(Duration::from_secs(seconds), async {
-            let b = self.capture(path, kind, "3").await?;
-            if kind == Kind::Preview && b.0.is_empty() {
-                self.capture(path, kind, "0").await
-            } else {
-                Ok(b)
+        let (mut data, log) = timeout(Duration::from_secs(seconds), async {
+            let result = self.capture(path, kind, "3", None).await;
+            match result {
+                Ok((jpeg, _)) if kind == Kind::Preview && jpeg.is_empty() => {
+                    self.capture(path, kind, "0", None).await
+                }
+                Err(Code::UNPROCESSABLE_ENTITY) if kind == Kind::Preview => {
+                    self.capture(path, kind, "0", None).await
+                }
+                other => other,
             }
         })
         .await
         .map_err(|_| Code::GATEWAY_TIMEOUT)??;
+        let mut summary = Summary::default();
+        if kind == Kind::Preview {
+            let log = String::from_utf8_lossy(&log);
+            summary = tracks::summary(&log);
+            // Keep the frame on failure, even if the embedded artwork times out.
+            if let Some(id) = tracks::cover(&log)
+                && let Ok(Ok((cover, _))) = timeout(
+                    Duration::from_secs(4),
+                    self.capture(path, kind, "0", Some(id)),
+                )
+                .await
+                && !cover.is_empty()
+            {
+                data = cover;
+                summary.poster = true;
+            }
+        }
         if data.is_empty() {
             return Err(Code::NOT_FOUND);
         }
@@ -228,7 +271,7 @@ impl Media {
             kind,
             changed,
             bytes: data.clone(),
-            title,
+            summary,
         });
         Ok(data)
     }
@@ -253,7 +296,7 @@ impl Media {
     pub async fn thumb(&self, path: &Path) -> Result<Bytes, Code> {
         self.cached(path, Kind::Preview).await
     }
-    pub async fn title(&self, path: &Path) -> Result<String, Code> {
+    pub async fn summary(&self, path: &Path) -> Result<Summary, Code> {
         let changed = path
             .metadata()
             .and_then(|m| m.modified())
@@ -267,11 +310,11 @@ impl Media {
             .rev()
             .find(|i| i.kind == Kind::Preview && i.changed == changed && i.path == path)
         {
-            return Ok(item.title.clone());
+            return Ok(item.summary.clone());
         }
         // A saved or upcoming movie may be outside the visible directory.
         let log = self.cached(path, Kind::Info).await?;
-        Ok(tracks::movie_title(&String::from_utf8_lossy(&log)))
+        Ok(tracks::summary(&String::from_utf8_lossy(&log)))
     }
     pub async fn captions(&self, path: &Path, id: usize) -> Result<Bytes, Code> {
         let info = self.info(path).await?;

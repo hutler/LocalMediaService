@@ -7,4 +7,4 @@
 .watch.partial i{background:var(--accent)}
 .watchTime{color:var(--accent);font-variant-numeric:tabular-nums}
 #resumeName{min-width:0}
-@media(max-width:620px){#resume{flex-wrap:wrap;gap:.45em;font-size:.95em}#resume #resumeName{order:3;flex:0 0 100%}#resumeTime{margin-left:auto}.watch em{font-size:.75em}}
+@media(max-width:620px){.watch em{font-size:.75em}}
