@@ -87,10 +87,12 @@ header .pill svg{margin:0}
 .description small{font-size:.94em;white-space:normal;overflow-wrap:anywhere;padding-right:1.6em}
 #movieProgress{color:#c4d2de;margin:.85em 0}
 .description button{font-weight:600;display:block;padding:.68em .95em;background:#293b4a;margin-top:.65em;width:100%;text-align:center}
-#quality{display:flex;align-items:center;gap:.5em;text-align:left;background:#1d3040;color:#cbdae5;font-weight:400}
-#quality strong{margin-left:auto;color:var(--accent);font-weight:600;text-align:right}
-#quality svg{width:1.1em}
-#presets button{text-align:left}
+.description .setting{display:flex;align-items:center;gap:.5em;text-align:left;background:#1d3040;color:#cbdae5;font-weight:400}
+.setting strong{margin-left:auto;color:var(--accent);font-weight:600;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setting svg{width:1.1em}
+#settingsTitle{padding-right:1.2em}
+#presets{max-height:55vh;overflow:auto;padding:.5em;scroll-padding:.7em;margin:0 -.5em}
+#presets button{text-align:left;overflow-wrap:anywhere}
 #presets button[aria-pressed=true]{background:#21453f;color:var(--accent)}
 #presets button[aria-pressed=true]:after{content:"✓";float:right}
 #library #watch{background:var(--accent);color:#08241d}

@@ -96,12 +96,13 @@ svg{width:1.35em;height:1.35em;vertical-align:middle;fill:none;stroke:currentCol
 <div id="movieArt"></div>
 <div class="description"><small id="movieMeta"></small><h2 id="movieName"></h2>
 <small id="moviePath"></small><p id="movieProgress"></p>
-<button id="quality" hidden aria-controls="qualities" aria-expanded="false">Качество <strong id="qualityValue"></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button id="initialAudio" class="setting" hidden aria-controls="settingsMenu" aria-expanded="false">Звук <strong></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button id="quality" class="setting" hidden aria-controls="settingsMenu" aria-expanded="false">Качество <strong id="qualityValue"></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 <button id="watch"></button><button id="restart">С начала</button><button id="mark"></button>
 </div>
-<div class="description" id="qualities" hidden>
-<h2>Качество видео</h2>
-<small>Для этого просмотра и следующих серий</small>
+<div class="description" id="settingsMenu" hidden>
+<h2 id="settingsTitle"></h2>
+<small id="settingsHint"></small>
 <div id="presets"></div>
 </div></section></div>
 </main>
@@ -199,7 +200,7 @@ function start(usePC,at,paused){
  emit('started');
 }
 var lastButton;
-function openMovie(full,name,button,at,entry){
+function openMovie(full,name,button,at,entry,infoRequest){
  var id=++active;
  lastButton=button;file=full;duration=0;dragging=false;
  entry=entry||button.entry||{name:name};
@@ -212,7 +213,7 @@ function openMovie(full,name,button,at,entry){
   $('notice').textContent='Выбор озвучки…';
   $('mode').disabled=true;loadingAt=at||0;seek.disabled=true;pc=false;
  }else start(viaPC,at||0);
- if(ff)fetchJson('info',full).then(function(info){
+ if(ff)(infoRequest||fetchJson('info',full)).then(function(info){
   if(active!==id)return;
   if(info.title){
    entry.title=info.title;

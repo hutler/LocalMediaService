@@ -69,6 +69,7 @@ fn local_server() {
             && html.contains("id=\"sidebar\"")
             && html.contains("id=\"details\"")
             && html.contains("id=\"quality\"")
+            && html.contains("id=\"initialAudio\"")
             && html.contains("function toggleBranch")
             && html.contains(".art.poster")
             && !html.contains("/* catalog scripts */")

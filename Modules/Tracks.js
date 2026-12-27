@@ -7,6 +7,7 @@
  text.id='captions';player.appendChild(text);player.appendChild(menu);
  var sound=[],subs=[],audio=0,sub=-1,lines=[],generation=0,chosenAudio,chosenSub;
  var remembered=Object.create(null),preference=null,storageKey='',picked=false,matched=false;
+ var initial=$('initialAudio'),initialIndex=-1;
  var languages={rus:'Русский',eng:'Английский',ukr:'Украинский',fra:'Французский',fre:'Французский',
   deu:'Немецкий',ger:'Немецкий',spa:'Испанский',jpn:'Японский',ita:'Итальянский',kor:'Корейский',chi:'Китайский',zho:'Китайский'};
  function describe(track){
@@ -26,7 +27,11 @@
   });
   return {lang:language,title:words.join(' ')};
  }
- function bestMatch(){
+ function readPreference(key){
+  try{return JSON.parse(localStorage.getItem(key))||remembered[key]||null}
+  catch(e){return remembered[key]||null}
+ }
+ function bestMatch(sound,preference){
   if(!preference)return -1;
   var best=-1,score=0;
   sound.forEach(function(track,i){
@@ -38,8 +43,8 @@
   });
   return best;
  }
- function remember(){
-  var choice=describe(sound[chosenAudio]);
+ function remember(index){
+  var choice=describe(sound[index]);
   // An unlabelled track number does not identify a language across episodes.
   preference=choice.lang||choice.title?choice:null;
   remembered[storageKey]=preference;
@@ -81,7 +86,7 @@
  function bitmap(i){return subs[i]&&subs[i].bitmap}
  function apply(){
   var restart=audio!==chosenAudio||(sub!==chosenSub&&(bitmap(sub)||bitmap(chosenSub)));
-  if(picked){remember();matched=true;restart=restart||!pc}
+  if(picked){remember(chosenAudio);matched=true;restart=restart||!pc}
   var reload=sub!==chosenSub;
   audio=chosenAudio;sub=chosenSub;hide();
   if(reload)loadText();
@@ -132,18 +137,43 @@
  },true);
  function needsAudio(){return !!(sound[audio]&&(sound[audio].external||audio>0||(matched&&sound.length>1)))}
  modules.push({
+  details:function(card){
+   initial.hidden=!ff;
+   if(!ff)return;
+   initial.disabled=true;initial.choice=0;initial.title='';
+   initial.querySelector('strong').textContent='Загрузка…';
+   var request=card.infoRequest;
+   request.then(function(info){
+    if(card!==detailCard||card.infoRequest!==request)return;
+    var tracks=info.sound;
+    if(tracks.length<2){initial.hidden=true;return}
+    var preferred=bestMatch(tracks,readPreference('local-media.audio.'+seriesKey(card.full)));
+    var auto=preferred<0?'Авто':'Авто · '+label(tracks[preferred]);
+    initial.disabled=false;
+    configureSetting(initial,'Звуковая дорожка','Выбор запомнится для следующих серий',
+     [auto].concat(tracks.map(label)));
+   }).catch(function(){
+    if(card===detailCard&&card.infoRequest===request){initial.hidden=true;card.infoRequest=null}
+   });
+  },
+  startOptions:function(){
+   initialIndex=initial.hidden||initial.disabled?-1:initial.choice-1;
+  },
   open:function(){
    reset();
    storageKey='local-media.audio.'+seriesKey(file);
-   preference=remembered[storageKey]||null;
-   try{preference=JSON.parse(localStorage.getItem(storageKey))||preference}catch(e){}
+   preference=readPreference(storageKey);
   },
-  waitForAudio:function(){return !!preference},
+  waitForAudio:function(){return initialIndex>=0||!!preference},
   needsAudio:needsAudio,
-  close:reset,time:render,
+  close:function(){initialIndex=-1;reset()},time:render,
   metadata:function(info){
    sound=info.sound;subs=info.subs;
-   var index=bestMatch();
+   var index=bestMatch(sound,preference);
+   if(initialIndex>=0&&sound[initialIndex]){
+    index=initialIndex;remember(index);
+   }
+   initialIndex=-1;
    if(index>=0){audio=index;matched=true}
    button.hidden=sound.length<2&&!subs.length&&!(sound[0]&&sound[0].external);
   },

@@ -4,29 +4,9 @@
  var mime='video/mp4; codecs="avc1.640028,mp4a.40.2"';
  // The picker edits a draft. Commit only on playback, and carry the choice
  // through seeks, track changes and automatic episode advances.
- var heights=[null,0,720,1080,2160],choice=0,override=null;
- var quality=$('quality'),menu=$('qualities'),actions=quality.parentNode,presets=$('presets');
+ var heights=[null,0,720,1080,2160],override=null;
+ var quality=$('quality');
  function label(h){return h===2160?'До 4K':h?'До '+h+'p':'Авто'}
- function pick(index){
-  choice=(index+heights.length)%heights.length;
-  $('qualityValue').textContent=choice?label(heights[choice]):'Как на сервере';
-  Array.prototype.forEach.call(presets.children,function(button,i){
-   button.setAttribute('aria-pressed',String(i===choice));
-  });
- }
- function hidePresets(){
-  menu.hidden=true;actions.hidden=false;quality.setAttribute('aria-expanded','false');
- }
- heights.forEach(function(h,i){
-  var b=document.createElement('button');
-  b.textContent=i?label(h):'Как на сервере';
-  b.onclick=function(){pick(i);hidePresets();focusCard($('watch'))};
-  presets.appendChild(b);
- });
- quality.onclick=function(){
-  quality.setAttribute('aria-expanded','true');
-  actions.hidden=true;menu.hidden=false;focusCard(presets.children[choice]);
- };
  function release(){
   if(!job)return;
   var old=job;job=null;
@@ -103,16 +83,11 @@
  modules.push({
   catalog:function(config){profile=config.MonitorModule||{}},
   details:function(){
-   quality.hidden=!ff;pick(0);
+   quality.hidden=!ff;
+   if(ff)configureSetting(quality,'Качество видео','Для этого просмотра и следующих серий',
+    heights.map(function(h){return h===null?'Как на сервере':label(h)}));
   },
-  detailsKey:function(key){
-   if(!menu.hidden&&key==='Back'){hidePresets();focusCard(quality);return true}
-   if(document.activeElement===quality&&(key==='ArrowLeft'||key==='ArrowRight')){
-    pick(choice+(key==='ArrowLeft'?-1:1));return true;
-   }
-  },
-  dismissDetails:hidePresets,
-  chooseQuality:function(){override=ff?heights[choice]:null},
+  startOptions:function(){override=ff?heights[quality.choice]:null},
   endSession:function(){override=null},
   open:function(){
    source='';stalls=0;nativeOnly=false;sid=id();timerId=setInterval(function(){report(false)},1000);
