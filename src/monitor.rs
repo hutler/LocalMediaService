@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     collections::HashMap,
     fs,
@@ -108,6 +108,7 @@ impl Encoding {
 
 type Key = (IpAddr, String);
 type Meter = Arc<Mutex<Encoding>>;
+const SESSION_TTL: Duration = Duration::from_secs(9);
 struct Viewer {
     state: Option<Pulse>,
     seen: Instant,
@@ -125,6 +126,10 @@ pub struct Snapshot {
 pub struct Monitor {
     pub profile: Mutex<Profile>,
     clients: Mutex<HashMap<Key, Viewer>>,
+    #[cfg(windows)]
+    changed: tokio::sync::Notify,
+    #[cfg(windows)]
+    power: Mutex<Option<crate::power::SystemRequired>>,
 }
 
 impl Monitor {
@@ -132,6 +137,10 @@ impl Monitor {
         Self {
             profile: Mutex::new(profile),
             clients: Mutex::default(),
+            #[cfg(windows)]
+            changed: tokio::sync::Notify::new(),
+            #[cfg(windows)]
+            power: Mutex::default(),
         }
     }
     pub fn config(&self) -> Profile {
@@ -142,7 +151,7 @@ impl Monitor {
             return None;
         }
         let mut clients = self.clients.lock().unwrap();
-        clients.retain(|_, v| v.seen.elapsed().as_secs() < 9);
+        clients.retain(|_, v| v.seen.elapsed() < SESSION_TTL);
         let key = (ip, id.to_owned());
         if clients.len() >= 64 && !clients.contains_key(&key) {
             return None;
@@ -171,7 +180,7 @@ impl Monitor {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, v)| v.seen.elapsed().as_secs() < 9)
+            .filter(|(_, v)| v.seen.elapsed() < SESSION_TTL)
             .filter_map(|((ip, _), v)| {
                 let state = v.state.clone()?;
                 Some(Snapshot {
@@ -182,6 +191,45 @@ impl Monitor {
                 })
             })
             .collect()
+    }
+}
+
+#[cfg(windows)]
+impl Monitor {
+    pub fn preventing_sleep(&self) -> bool {
+        self.power.lock().unwrap().is_some()
+    }
+
+    // One request for all viewers. A transcode starting without a playback
+    // heartbeat, an open catalog and a paused player do not count as watching.
+    fn update_sleep(&self) -> Option<Duration> {
+        let remaining = self
+            .clients
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|v| v.state.as_ref().is_some_and(|s| !s.paused))
+            .filter_map(|v| SESSION_TTL.checked_sub(v.seen.elapsed()))
+            .max();
+        let mut request = self.power.lock().unwrap();
+        if remaining.is_none() {
+            *request = None;
+        } else if request.is_none() {
+            *request = crate::power::SystemRequired::acquire();
+        }
+        remaining
+    }
+
+    pub async fn manage_sleep(self: Arc<Self>) {
+        loop {
+            let changed = self.changed.notified();
+            match self.update_sleep() {
+                Some(ttl) => {
+                    let _ = tokio::time::timeout(ttl, changed).await;
+                }
+                None => changed.await,
+            }
+        }
     }
 }
 
@@ -199,7 +247,7 @@ impl Watch {
             return false;
         };
         let Some(p) = &v.state else { return false };
-        if !p.pc || v.seen.elapsed().as_secs() >= 9 || !Arc::ptr_eq(&v.meter, &self.meter) {
+        if !p.pc || v.seen.elapsed() >= SESSION_TTL || !Arc::ptr_eq(&v.meter, &self.meter) {
             return false;
         }
         let encoded = self.meter.lock().unwrap().time;
@@ -223,6 +271,8 @@ pub async fn pulse(
     let monitor = &app.monitor;
     if p.end {
         monitor.clients.lock().unwrap().remove(&(addr.ip(), p.id));
+        #[cfg(windows)]
+        monitor.changed.notify_one();
         return Ok(Code::NO_CONTENT.into_response());
     }
     if p.name.chars().count() > 260
@@ -239,6 +289,8 @@ pub async fn pulse(
     monitor
         .with_client(addr.ip(), &p.id.clone(), |v| v.state = Some(p))
         .ok_or(Code::BAD_REQUEST)?;
+    #[cfg(windows)]
+    monitor.changed.notify_one();
     Ok(
         Json(json!({"height":profile.height,"buffer":profile.buffer,"target":target}))
             .into_response(),
@@ -248,11 +300,66 @@ pub async fn pulse(
 pub async fn stats(
     State(app): State<crate::Shared>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
-) -> Result<Json<Value>, Code> {
+) -> Result<impl IntoResponse, Code> {
     if !addr.ip().is_loopback() {
         return Err(Code::NOT_FOUND);
     }
-    Ok(Json(json!(app.monitor.snapshot())))
+    let response = Json(app.monitor.snapshot());
+    #[cfg(windows)]
+    let response = (
+        [(
+            "x-localmedia-sleep-blocked",
+            if app.monitor.preventing_sleep() {
+                "1"
+            } else {
+                "0"
+            },
+        )],
+        response,
+    );
+    Ok(response)
+}
+
+#[cfg(windows)]
+#[test]
+fn sleep_request_tracks_all_viewers() {
+    let monitor = Arc::new(Monitor::new(Profile {
+        height: 0,
+        buffer: 15,
+    }));
+    let ip = IpAddr::from([127, 0, 0, 1]);
+    let _watch = monitor.watch(ip, "tv", 0.).unwrap();
+    let pulse = |id: &str, paused, pc| {
+        monitor
+            .with_client(ip, id, |v| {
+                v.state = Some(Pulse {
+                    paused,
+                    pc,
+                    ..Default::default()
+                })
+            })
+            .unwrap();
+        monitor.update_sleep();
+    };
+    assert!(monitor.update_sleep().is_none());
+    assert!(!monitor.preventing_sleep());
+    pulse("tv", false, true);
+    assert!(monitor.preventing_sleep());
+    pulse("browser", false, false);
+    pulse("tv", true, true);
+    assert!(monitor.preventing_sleep());
+    pulse("browser", true, false);
+    assert!(!monitor.preventing_sleep());
+    pulse("browser", false, false);
+    assert!(monitor.preventing_sleep());
+    monitor
+        .clients
+        .lock()
+        .unwrap()
+        .values_mut()
+        .for_each(|v| v.seen -= SESSION_TTL);
+    assert!(monitor.update_sleep().is_none());
+    assert!(!monitor.preventing_sleep());
 }
 
 #[test]

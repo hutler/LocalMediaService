@@ -5,8 +5,8 @@
   <key>CFBundleIdentifier</key><string>com.github.hutler.localmediaservice</string>
   <key>CFBundleExecutable</key><string>LocalMediaService</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>11</string>
-  <key>CFBundleShortVersionString</key><string>0.2.9</string>
+  <key>CFBundleVersion</key><string>12</string>
+  <key>CFBundleShortVersionString</key><string>0.2.10</string>
   <key>LSUIElement</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Передача видео из выбранной папки на устройства в локальной сети.</string>
 </dict></plist>

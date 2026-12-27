@@ -5,6 +5,8 @@ mod extensions;
 mod lan;
 mod media;
 mod monitor;
+#[cfg(windows)]
+mod power;
 mod server;
 mod sidecar;
 mod tracks;
@@ -156,6 +158,14 @@ impl Desktop {
             .map(|s| s.monitor.snapshot())
             .unwrap_or_default();
         let mut rows = Vec::new();
+        #[cfg(windows)]
+        if self
+            .server
+            .as_ref()
+            .is_some_and(|server| server.monitor.preventing_sleep())
+        {
+            rows.push("Автосон приостановлен на время просмотра".into());
+        }
         let clock = |s: f64| {
             let s = s as u64;
             format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)

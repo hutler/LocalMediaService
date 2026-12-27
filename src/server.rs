@@ -192,6 +192,8 @@ impl Server {
             });
         }
         crate::discovery::listen(&rt, lan, port);
+        #[cfg(windows)]
+        rt.spawn(monitor.clone().manage_sleep());
         Ok(Self {
             url: format!("http://{}:{port}", lan.ip),
             monitor,

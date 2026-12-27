@@ -60,7 +60,7 @@
   if(!sid||!file)return;
   var session=sid,seq=++serial;
   var data={id:sid,name:$('filename').textContent,position:now(),duration:duration||0,
-   buffered:buffered(),paused:v.paused,pc:pc,input:source,output:v.videoWidth?
+   buffered:buffered(),paused:v.paused||v.ended||!!v.error,pc:pc,input:source,output:v.videoWidth?
     (pc?'H.264 ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
   fetch('/pulse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
    .then(function(r){if(r.ok&&!end)return r.json()})
@@ -70,7 +70,8 @@
     if(change&&ff)start(pc||!!next.height,now(),v.paused);
    }).catch(function(){});
  }
- v.addEventListener('playing',function(){playing=true});
+ v.addEventListener('playing',function(){playing=true;report(false)});
+ v.addEventListener('pause',function(){report(false)});
  v.addEventListener('waiting',function(){
   if(playing&&!v.seeking&&!v.paused){stalls++;playing=false}
  });
