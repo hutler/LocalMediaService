@@ -1,23 +1,37 @@
 (function(){
  var key='local-media.blades',library=$('library'),enabled=false,active=0,tabs=[],toggle;
- var guide=element('div','bladeGuide',library.querySelector('.content'));
- guide.innerHTML='<span><kbd>← →</kbd> Разделы</span><span><kbd>OK</kbd> Открыть</span><span><kbd>↑</kbd> Оформление</span>';
+ var content=library.querySelector('.content'),settingsIndex=3,returnTo=0;
+ var guide=element('div','bladeGuide',content);
+ guide.innerHTML='<span><kbd>← →</kbd> Разделы</span><span><kbd>OK</kbd> Открыть</span><span><kbd>↑</kbd> Настройки</span>';
+ var settings=element('section','',content);
+ settings.id='bladeSettings';settings.hidden=true;
+ settings.setAttribute('aria-labelledby','bladeTitle');
+ settings.innerHTML='<h2 id="bladeTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>Настройки</h2>';
+ var body=element('div','bladeOptions',settings);
+ element('h3','',body).textContent='Цветовая тема';
+ var themes=element('div','',body);
+ var exit=element('button','bladeExit',body);
+ exit.innerHTML=icon('back')+'Вернуть обычный каталог';
+ exit.onclick=function(){setEnabled(false)};
+ var help=element('div','bladeHelp',settings);
+ help.innerHTML='<span><kbd>OK</kbd> Выбрать</span><span><kbd>Назад</kbd> К вкладкам</span>';
  try{enabled=localStorage.getItem(key)==='on'}catch(e){}
- var profile={key:key+'.theme',theme:'lime'};
+ var profile={key:key+'.theme',theme:'lime',container:themes};
  if(enabled)emit('themeProfile',profile);
  function paint(i){
   var previous=active;active=i;
+  if(i===settingsIndex&&previous!==i)returnTo=previous;
+  settings.hidden=!enabled||active!==settingsIndex;
   library.classList.toggle('blades',enabled);
   library.classList.toggle('folderBlade',enabled&&active===1);
   if(enabled)library.dataset.blade=tabs[active].dataset.blade;
   else delete library.dataset.blade;
   tabs.forEach(function(b,n){
-   b.hidden=!enabled;b.style.order=n<=active?n-4:n+2;
+   b.hidden=!enabled;b.style.order=n<=active?n-tabs.length:n+2;
    b.setAttribute('aria-pressed',String(n===active));
    b.classList.toggle('onRight',n>active);
   });
   if(enabled&&previous!==active){
-   var content=library.querySelector('.content');
    content.classList.remove('slideIn');
    content.style.setProperty('--shift',previous<active?'5%':'-5%');
    void content.offsetWidth;
@@ -25,6 +39,9 @@
   }
  }
  function enter(){
+  if(active===settingsIndex){
+   (themes.querySelector('[aria-pressed=true]')||exit).focus();return;
+  }
   if(active===1&&mobile()){showTree();return}
   var folder=active===1&&(dirs[path]||$('folders').querySelector('.folder'));
   var target=folder||lastCard||videos.firstChild||$('tiles');
@@ -33,12 +50,39 @@
  }
  function switchTo(i){
   if(drawer())hideTree();
+  // Settings overlays the current directory without changing its history or scroll.
   var target=i===2?continuing:i===1&&path!==continuing?path:'';
   paint(i);
-  if(target!==path)navigate(target);
+  if(i!==settingsIndex&&target!==path)navigate(target);
   tabs[i].focus();
  }
- [['videos','Все видео'],['folders','Папки'],['resume','Продолжить']].forEach(function(section,i){
+ function setEnabled(on){
+  enabled=on;
+  try{
+   localStorage.setItem(key,enabled?'on':'off');
+   if(!enabled)localStorage.removeItem(profile.key);
+  }catch(e){}
+  emit('themeProfile',enabled?profile:null);
+  paint(path===continuing?2:path?1:0);
+  if(enabled)tabs[active].focus();
+  else $('appearance').focus();
+  fill();
+ }
+ function settingsKey(k,el){
+  var items=Array.prototype.slice.call(settings.querySelectorAll('button'));
+  var i=items.indexOf(el),last=items.length-1;
+  if(k==='Back'){tabs[settingsIndex].focus();return true}
+  if(k==='Enter'&&i>=0){el.click();return true}
+  if(!/^Arrow/.test(k)&&k!=='Tab')return false;
+  if(i<0){enter();return true}
+  var cols=parseInt(getComputedStyle(settings).getPropertyValue('--theme-columns'),10)||2;
+  if(k==='ArrowUp')i=i===last?last-1:i-cols;
+  else if(k==='ArrowDown')i=i===last?-1:Math.min(i+cols,last);
+  else i+=k==='ArrowLeft'?-1:1;
+  (items[i]||tabs[settingsIndex]).focus();
+  return true;
+ }
+ [['videos','Все видео'],['folders','Папки'],['resume','Продолжить'],['settings','Настройки']].forEach(function(section,i){
   var b=element('button','bladeTab',library);
   b.dataset.blade=section[0];
   b.title=section[1];b.setAttribute('aria-label',b.title);
@@ -54,25 +98,14 @@
   appearance:function(options){
    if(!toggle){
     toggle=element('button','',options.container);
-    toggle.onclick=function(){
-     enabled=!enabled;
-     try{
-      localStorage.setItem(key,enabled?'on':'off');
-      if(!enabled)localStorage.removeItem(profile.key);
-     }catch(e){}
-     emit('themeProfile',enabled?profile:null);
-     paint(path===continuing?2:path?1:0);
-     options.close();
-     if(enabled)tabs[active].focus();
-     fill();
-    };
+    toggle.onclick=function(){options.close();setEnabled(true)};
+    toggle.textContent='Blades · Экспериментальный режим';
    }
-   toggle.setAttribute('aria-pressed',String(enabled));
-   toggle.textContent=enabled?'Blades · Вернуть обычный каталог':'Blades · Экспериментальный режим';
   },
   directory:function(p){if(enabled)paint(p===continuing?2:p||active===1?1:0)},
   catalogFocus:function(b){
    if(!enabled||detailCard||!player.hidden)return;
+   if(active===settingsIndex)return !settings.contains(b)&&tabs.indexOf(b)<0;
    if(active===1&&b===$('all')){
     // Loading the root after leaving Continue must not steal focus from the tabs.
     if(!drawer()&&document.activeElement===tabs[active])return true;
@@ -91,13 +124,16 @@
    if(!enabled||drawer())return false;
    var el=document.activeElement,n=tabs.indexOf(el);
    if(n>=0){
-    if(k==='ArrowLeft'||k==='ArrowRight')switchTo((n+(k==='ArrowLeft'?2:1))%3);
-    else if(k==='ArrowUp')$('appearance').focus();
+    if(k==='ArrowLeft'||k==='ArrowRight')switchTo((n+(k==='ArrowLeft'?-1:1)+tabs.length)%tabs.length);
+    else if(k==='ArrowUp'&&active!==settingsIndex)switchTo(settingsIndex);
+    else if(k==='Back'&&active===settingsIndex)switchTo(returnTo);
+    else if(k==='Enter'&&n!==active)switchTo(n);
     else if(k==='ArrowDown'||k==='Enter')enter();
     else if(k==='Back'&&active!==0)switchTo(0);
     else return false;
     return true;
    }
+   if(active===settingsIndex)return settingsKey(k,el);
    if(k==='ArrowLeft'&&(
     (el.parentNode===videos&&el.indexInGrid%columns()===0&&(active!==1||mobile()||!$('folders').children.length))||
     (el===$('tiles')&&$('back').hidden&&!mobile())||
@@ -108,7 +144,7 @@
    }
    if(k==='ArrowRight'&&el.parentNode===videos&&columns()>1&&
       (el.indexInGrid%columns()===columns()-1||!el.nextElementSibling)){
-    switchTo((active+1)%3);return true;
+    switchTo((active+1)%tabs.length);return true;
    }
    if(k==='Back'&&!path&&active===1){switchTo(0);return true}
    return false;

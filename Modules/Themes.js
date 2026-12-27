@@ -48,23 +48,29 @@
   b.onclick=function(){
    selected=i;
    try{localStorage.setItem(key,p[0])}catch(e){}
-   dismiss();
+   if(grid.parentNode===box)dismiss();
+   else{apply(selected);markSelection()}
   };
   return b;
  });
  var extras=element('div','appearanceExtras',box);
  element('div','themeHint',box).textContent='Стрелки — примерить  ·  OK — выбрать  ·  Назад — отменить';
+ function markSelection(){
+  buttons.forEach(function(b,i){b.setAttribute('aria-pressed',String(i===selected))});
+ }
+ grid.addEventListener('focusout',function(e){
+  if(!grid.contains(e.relatedTarget))apply(selected);
+ });
  function dismiss(){
   apply(selected);shade.hidden=true;open.setAttribute('aria-expanded','false');open.focus();
  }
  open.onclick=function(){
-  buttons.forEach(function(b,i){b.setAttribute('aria-pressed',String(i===selected))});
+  markSelection();
   emit('appearance',{container:extras,close:dismiss});
   shade.hidden=false;open.setAttribute('aria-expanded','true');buttons[selected].focus();
  };
  close.onclick=dismiss;
  shade.onclick=function(e){if(e.target===shade)dismiss()};
- box.addEventListener('focusin',function(e){if(!grid.contains(e.target))apply(selected)});
  window.addEventListener('popstate',function(){if(!shade.hidden)dismiss()});
  modules.push({
   themeProfile:function(profile){
@@ -76,6 +82,11 @@
    }else{
     key=defaultKey;selected=regular;
    }
+   // An optional layout can host the same palette in its own settings page.
+   open.hidden=!!(profile&&profile.container);
+   if(open.hidden)profile.container.appendChild(grid);
+   else box.insertBefore(grid,extras);
+   markSelection();
    apply(selected);
   },
   catalogFocus:function(b){return !shade.hidden&&!box.contains(b)},
