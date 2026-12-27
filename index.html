@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box}
 :root{--accent:#69efc5;--muted:#9eafbf;--columns:4}
-html{scroll-padding-block:6vh}
+html,body{height:100%;overflow:hidden}
 body{font:18px/1.4 "Segoe UI",Arial,sans-serif}
 body{margin:0;color:#f5f8fc;background:#0b1017 radial-gradient(ellipse at 16% -15%,#163038,transparent 58%) fixed;font:clamp(16px,1.17vw,26px)/1.4 "Segoe UI",Arial,sans-serif}
 [hidden]{display:none!important}
@@ -18,7 +18,9 @@ button:focus{box-shadow:0 0 0 5px #0b1017}
 .grid button:focus .name{color:var(--accent)}
 button:hover{background:#263442}
 svg{width:1.35em;height:1.35em;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-main{width:90%;margin:auto;padding:1.6em 0 4em}
+main{height:100%;height:100dvh;display:flex;flex-direction:column}
+header{flex:none;padding:1.35em 5% 1.1em;border-bottom:1px solid #ffffff14}
+#catalog{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 5% 4em;scroll-padding:1.2em 0;overscroll-behavior:contain}
 header,.folders button,.controls,.pill,.title{display:flex;align-items:center}
 #refresh{margin-left:auto}
 #apk{color:var(--accent);text-decoration:none;border-radius:.72em;margin-left:.7em}
@@ -26,15 +28,15 @@ header,.folders button,.controls,.pill,.title{display:flex;align-items:center}
 #tvUpdate{gap:.65em;margin-left:.85em;color:#ffda99;background:#392c23}
 #tvUpdate:hover,#tvUpdate:focus{background:#543c26}
 #tvUpdate b{display:grid;place-items:center;width:1.35em;height:1.35em;border-radius:50%;background:#ffca76;color:#281708;font:bold 1.18em/1 Arial,sans-serif}
-#tvHelp{margin:1em 0 0;padding:1em 1.2em;background:#1c2732;border-radius:.72em;overflow-wrap:anywhere}
+#tvHelp{margin:.75em 5%;padding:1em 1.2em;background:#1c2732;border-radius:.72em;overflow-wrap:anywhere}
 #resume{width:100%;margin-top:1.45em;padding:1em 1.15em;background:#183338;gap:1em}
 #resume b{color:var(--accent)}
 #resume .name{flex:1}
 #resumeTime{font-variant-numeric:tabular-nums;color:#c5dedf}
-@media(max-width:620px){header{flex-wrap:wrap;row-gap:1em}#heading{flex:1;min-width:50%}#apk{margin-left:auto;margin-top:.4em}}
+@media(max-width:620px){header{flex-wrap:wrap;row-gap:.85em}#heading{flex:1 1 36%}#apk,#tvUpdate{margin-left:auto}}
 .pill{background:#1c2732;padding:.65em 1em;font-size:.94em;font-weight:500;white-space:nowrap}
 .pill svg{margin-right:.5em}
-h1{font-size:2em;letter-spacing:-.035em;margin:0 .6em 0 0;font-weight:650;overflow-wrap:anywhere}
+h1{min-width:0;font-size:2em;letter-spacing:-.035em;margin:0 .6em 0 0;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #back{margin-right:1em;padding:.6em}
 h2{font-size:1.19em;margin:1.35em 0 .85em;font-weight:600}
 h2 span{color:var(--muted);font-size:.84em;margin-left:.65em;font-weight:400}
@@ -42,7 +44,7 @@ h2 span{color:var(--muted);font-size:.84em;margin-left:.65em;font-weight:400}
 .folders button{background:#192430;padding:.88em 1em;box-shadow:inset 0 0 0 1px #ffffff0a}
 .folders button:hover,.folders button:focus{background:#203640}
 .folders button{min-width:0}
-.folders svg{fill:var(--accent);stroke:none;width:2em;height:2em;margin-right:.8em}
+.folders svg{stroke:none;width:2.1em;height:1.85em;margin-right:.8em;color:var(--accent)}
 .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;font-weight:550}
 .videos button{min-width:0;padding-bottom:.35em}
 .art{position:relative;background:linear-gradient(125deg,#203b44,#18202d);padding-bottom:56.25%;border-radius:.7em;overflow:hidden}
@@ -76,7 +78,7 @@ small{display:block;color:var(--muted);margin:0 .35em;font-size:.85em}
 @media(min-width:1650px){:root{--columns:5}}
 @media(max-width:980px){:root{--columns:3}}
 @media(max-width:720px){:root{--columns:2}.grid{gap:1.1em}
-main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em}
+header{padding-block:.95em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em}
 .hint{display:none}
 .controls,.title{padding:1em 4%;font-size:.85em}#seekWrap{margin:0 .7em}#time{margin:0}#backText{display:none}.title .pill svg{margin:0}}
 /* extension styles */
@@ -85,7 +87,6 @@ main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em
 <defs>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
 <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8.3 8.3 0 1 0 0 5M20 4v6h-6"/></symbol>
-<symbol id="i-folder" viewBox="0 0 24 24"><path opacity=".6" d="M2 7V5q0-2 2-2h6l3 3h7q2 0 2 2v3H2Z"/><rect x="2" y="8" width="20" height="13" rx="2.4"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l13-8Z"/></symbol>
 <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
 <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
@@ -99,10 +100,12 @@ main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em
 <a class="pill" id="apk" href="/LocalMediaTV.apk" download="LocalMediaTV.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Android TV · Скачать APK</a>
 </header>
 <p id="tvHelp" role="status" hidden></p>
+<div id="catalog">
 <button id="resume" class="pill" hidden><b id="resumeAction">▶ Продолжить</b><span id="resumeName" class="name"></span><span id="resumeTime"></span></button>
 <div id="message">Открываем папку…</div>
 <section hidden><h2>Папки<span id="nf"></span></h2><div class="grid folders" id="folders"></div></section>
 <section hidden><h2>Видео<span id="nv"></span></h2><div class="grid videos" id="videos"></div></section>
+</div>
 </main>
 <div id="player" hidden>
 <video id="video" playsinline></video>
@@ -126,6 +129,11 @@ function emit(event,data){
  return modules.some(function(m){return m[event]&&m[event](data)===true});
 }
 function icon(id){return '<svg><use href="#i-'+id+'"/></svg>'}
+// Inline paths also render in TV browsers without SVG sprite support.
+var folderIcon='<svg viewBox="0 0 32 28" aria-hidden="true">'+
+ '<path fill="#239b86" d="M1 6a3 3 0 0 1 3-3h7l4 4h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3z"/>'+
+ '<rect fill="#cefff0" x="4" y="9" width="23" height="9" rx="1.5"/>'+
+ '<path fill="currentColor" d="M6 12h23a2 2 0 0 1 2 2.5l-2 8A3.3 3.3 0 0 1 26 25H4a2.5 2.5 0 0 1-2.5-3l1.6-7.5A3 3 0 0 1 6 12z"/></svg>';
 function api(route,p){return '/'+route+'?p='+encodeURIComponent(p)}
 function fetchJson(route,p){return fetch(api(route,p)).then(function(r){if(!r.ok)throw Error();return r.json()})}
 function bytes(n){return n>=1073741824?(n/1073741824).toFixed(1)+' ГБ':Math.max(1,Math.round(n/1048576))+' МБ'}
@@ -144,7 +152,8 @@ function focusCard(b,vertical){
 function list(p){
  var id=++request;
  path=p;lastCard=null;
- $('heading').textContent=p?p.split('/').pop():'Медиатека';
+ $('heading').title=$('heading').textContent=p?p.split('/').pop():'Медиатека';
+ $('catalog').scrollTop=0;
  $('back').hidden=!p;
  $('apk').hidden=!!p||tvApp;
  $('resume').hidden=true;
@@ -163,7 +172,7 @@ function list(p){
    var b=document.createElement('button');b.title=name;b.entry=entry;
    b.indexInGrid=(folder?folders:videos).childElementCount;
    if(folder){
-    b.innerHTML=icon('folder')+'<span class="name"></span>';
+    b.innerHTML=folderIcon+'<span class="name"></span>';
     b.lastChild.textContent=name;folders.appendChild(b);
    }else{
     var cut=name.lastIndexOf('.');

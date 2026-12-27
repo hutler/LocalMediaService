@@ -1,13 +1,16 @@
 package com.github.hutler.localmediatv;
 
 import android.content.Context;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.media.AudioAttributes;
 import android.media.SoundPool;
 import android.os.SystemClock;
 import android.text.SpannableString;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
+import android.view.View.MeasureSpec;
 import android.widget.*;
 
 // Keep discovery and the WebView running behind one opaque layer. Fading its
@@ -30,19 +33,32 @@ final class Splash {
         cover.setBackgroundColor(0xff0b1017);
         cover.setOrientation(LinearLayout.VERTICAL);
         cover.setGravity(Gravity.CENTER);
-        ImageView mascot = new ImageView(context);
-        mascot.setImageResource(R.drawable.mascot);
-        int size = Math.round(118 * dp);
-        cover.addView(mascot, size, size);
         TextView title = new TextView(context);
         title.setTextSize(29);
+        title.setGravity(Gravity.CENTER);
         title.setTextColor(0xffffefcf);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(0, Math.round(12 * dp), 0, 0);
         SpannableString name = new SpannableString("Local Media TV");
         name.setSpan(new ForegroundColorSpan(0xff69efc5), name.length() - 2, name.length(), 0);
         title.setText(name);
-        cover.addView(title);
+        // Reserve the actual caption height before fitting the logo on short screens.
+        int width = context.getResources().getDisplayMetrics().widthPixels;
+        int height = context.getResources().getDisplayMetrics().heightPixels;
+        title.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        int available = Math.min(width, height - title.getMeasuredHeight()) - Math.round(24 * dp);
+        int size = Math.min(Math.round(354 * dp), Math.max(1, available));
+        ImageView mascot = new ImageView(context);
+        // Decode the original pixels instead of enlarging a density-scaled launcher icon.
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inScaled = false;
+        BitmapDrawable logo = new BitmapDrawable(context.getResources(),
+                BitmapFactory.decodeResource(context.getResources(), R.drawable.mascot, options));
+        logo.setFilterBitmap(false);
+        mascot.setImageDrawable(logo);
+        cover.addView(mascot, size, size);
+        cover.addView(title, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         root.addView(cover);
         cover.postDelayed(fade, 2300);
         try {

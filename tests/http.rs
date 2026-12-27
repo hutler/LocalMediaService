@@ -64,6 +64,8 @@ fn local_server() {
             && html.contains("resumeAction")
             && html.contains("local-media.watch.")
             && html.contains("id=\"tvUpdate\"")
+            && html.contains("id=\"catalog\"")
+            && html.contains("folderIcon")
             && html.contains("X-LocalMediaTV-Code")
             && html.contains(".watch.watched")
             && html.contains("href=\"/LocalMediaTV.apk\"")
