@@ -9,6 +9,8 @@
   var previous=active;active=i;
   library.classList.toggle('blades',enabled);
   library.classList.toggle('folderBlade',enabled&&active===1);
+  if(enabled)library.dataset.blade=tabs[active].dataset.blade;
+  else delete library.dataset.blade;
   tabs.forEach(function(b,n){
    b.hidden=!enabled;b.style.order=n<=active?n-4:n+2;
    b.setAttribute('aria-pressed',String(n===active));
@@ -36,10 +38,11 @@
   if(target!==path)navigate(target);
   tabs[i].focus();
  }
- ['Все видео','Папки','Продолжить'].forEach(function(title,i){
+ [['videos','Все видео'],['folders','Папки'],['resume','Продолжить']].forEach(function(section,i){
   var b=element('button','bladeTab',library);
-  b.title=title;b.setAttribute('aria-label',title);
-  element('span','',b).textContent=title;
+  b.dataset.blade=section[0];
+  b.title=section[1];b.setAttribute('aria-label',b.title);
+  element('span','',b).textContent=b.title;
   b.onclick=function(){if(active===i)enter();else switchTo(i)};
   tabs.push(b);
  });
