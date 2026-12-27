@@ -31,6 +31,7 @@ const MODULES: &[Module] = &[
     Module {
         name: "AndroidTV",
         js: include_str!("../Modules/Resume.js"),
+        css: include_str!("../Modules/Resume.css"),
         routes: |r| {
             r.route("/LocalMediaTV.apk", get(tv_apk))
                 .route("/entry", get(crate::catalog::entry))

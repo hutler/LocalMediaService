@@ -60,6 +60,9 @@ fn local_server() {
         html.contains("Медиатека")
             && html.contains("trackMenu")
             && html.contains("mediaRemote")
+            && html.contains("resumeAction")
+            && html.contains("local-media.watch.")
+            && html.contains(".watch.watched")
             && html.contains("href=\"/LocalMediaTV.apk\"")
             && !html.contains("/* extension scripts */")
     );

@@ -69,9 +69,7 @@ function seriesKey(full){
   openMovie(full,entry.name,button,0,entry);
  }
  function promptNext(){
-  if(!file||!next||v.error||!box.hidden||emit('busy'))return;
-  // Do not advance on a truncated stream.
-  if(duration&&now()+2<duration)return;
+  if(!next||!box.hidden||emit('busy'))return;
   var seconds=5;
   title.textContent='Далее · '+next.name;
   function refresh(){go.textContent='Смотреть · '+seconds+' с'}
@@ -82,7 +80,12 @@ function seriesKey(full){
  go.onclick=advance;
  cancel.onclick=function(){dismiss();$('play').focus();show()};
  cancel.onfocus=stopCountdown;
- v.addEventListener('ended',promptNext);
+ v.addEventListener('ended',function(){
+  // Truncated streams should neither advance nor count as watched.
+  if(!file||v.error||loadingAt!==null||(duration&&now()+2<duration))return;
+  emit('finished',next);
+  promptNext();
+ });
  v.addEventListener('playing',dismiss);
  modules.push({
   sort:sort,listed:function(data){catalog=data.entries},
