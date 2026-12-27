@@ -2,6 +2,7 @@ package com.github.hutler.localmediatv;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -22,12 +23,26 @@ public final class TV extends Activity {
     private WebView browser;
     private boolean ready;
     private Thread search;
+    private FrameLayout root;
+    private Splash splash;
+    private Updates updates;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getPreferences(MODE_PRIVATE);
         address = prefs.getString("address", "");
+        root = new FrameLayout(this);
+        root.setBackgroundColor(DARK);
+        setContentView(root);
         discover(true, "");
+        if (state == null) {
+            splash = new Splash(root, () -> splash = null);
+        }
+    }
+
+    private void present(View screen) {
+        if (root.getChildCount() != 0) root.removeViewAt(0);
+        root.addView(screen, 0);
     }
 
     private int dp(int value) {
@@ -75,7 +90,7 @@ public final class TV extends Activity {
         hint.setTextColor(Color.WHITE);
         hint.setPadding(0, 0, 0, dp(12));
         list.addView(hint);
-        setContentView(screen);
+        present(screen);
         releaseBrowser();
         search = new Thread(() -> {
             Thread worker = Thread.currentThread();
@@ -100,6 +115,7 @@ public final class TV extends Activity {
                 option(list, "Искать снова", () -> discover(true, ""));
                 option(list, "Ввести адрес вручную", () -> form(""));
                 list.getChildAt(1).requestFocus();
+                if (splash != null) splash.finish();
             });
         }, "LocalMediaDiscovery");
         search.start();
@@ -146,7 +162,7 @@ public final class TV extends Activity {
             if (action != EditorInfo.IME_ACTION_GO && action != EditorInfo.IME_ACTION_DONE) return false;
             return button.performClick();
         });
-        setContentView(layout);
+        present(layout);
         releaseBrowser();
         if (address.isEmpty()) field.requestFocus();
         else button.requestFocus();
@@ -163,12 +179,22 @@ public final class TV extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/3");
+        try {
+            long code = Updates.code(getPackageManager().getPackageInfo(getPackageName(), 0));
+            settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/" + code);
+        } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
+            throw new IllegalStateException(impossible);
+        }
         page.setWebChromeClient(new WebChromeClient());
         final String home = server + "/";
         page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
                 String url = r.getUrl().toString();
+                if (url.equals(home + "update-tv") && r.isForMainFrame() && !r.isRedirect()
+                        && browser == page && ready && updates != null && hasWindowFocus()) {
+                    updates.request();
+                    return true;
+                }
                 return !url.equals(home) && !url.startsWith(home + "#");
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
@@ -181,7 +207,7 @@ public final class TV extends Activity {
             @Override public void onPageFinished(WebView w, String url) {
                 if (browser != page || ready) return;
                 page.evaluateJavascript("typeof window.mediaRemote === 'function'", ok -> {
-                    if (browser != page) return;
+                    if (browser != page || ready) return;
                     if (!"true".equals(ok)) {
                         offline(page);
                         return;
@@ -193,6 +219,8 @@ public final class TV extends Activity {
                     if (!address.contains(":")) address += ":80";
                     prefs.edit().putString("address", address).apply();
                     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    updates = new Updates(TV.this, page, server);
+                    if (splash != null) splash.finish();
                 });
             }
         });
@@ -206,7 +234,7 @@ public final class TV extends Activity {
         screen.addView(message);
         page.setVisibility(View.INVISIBLE);
         screen.addView(page);
-        setContentView(screen);
+        present(screen);
         page.loadUrl(home);
         page.postDelayed(() -> { if (!ready) offline(page); }, 12000);
     }
@@ -239,6 +267,10 @@ public final class TV extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         String key = keyName(event.getKeyCode());
+        if (splash != null && key != null) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) splash.skip();
+            return true;
+        }
         WebView page = browser;
         if (page == null || key == null) return super.dispatchKeyEvent(event);
         if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
@@ -255,6 +287,8 @@ public final class TV extends Activity {
     }
 
     @Override protected void onPause() {
+        if (splash != null) splash.skip();
+        if (updates != null) updates.pause();
         if (browser != null) {
             browser.evaluateJavascript("if(window.savePlayback)savePlayback();var movie=document.querySelector('video');if(movie)movie.pause()", null);
             browser.onPause();
@@ -265,9 +299,17 @@ public final class TV extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (browser != null) browser.onResume();
+        if (updates != null) updates.resume();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (updates != null) updates.result(request);
     }
 
     private void releaseBrowser() {
+        if (updates != null) updates.close();
+        updates = null;
         WebView old = browser;
         browser = null;
         ready = false;
@@ -281,7 +323,7 @@ public final class TV extends Activity {
     @Override protected void onDestroy() {
         if (search != null) search.interrupt();
         search = null;
-        if (browser != null) setContentView(new View(this));
+        if (splash != null) splash.skip();
         releaseBrowser();
         super.onDestroy();
     }

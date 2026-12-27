@@ -30,7 +30,11 @@ const EMPTY: Module = Module {
 const MODULES: &[Module] = &[
     Module {
         name: "AndroidTV",
-        js: include_str!("../Modules/Resume.js"),
+        js: concat!(
+            include_str!("../Modules/Resume.js"),
+            "\n",
+            include_str!("../Modules/TVUpdate.js")
+        ),
         css: include_str!("../Modules/Resume.css"),
         routes: |r| {
             r.route("/LocalMediaTV.apk", get(tv_apk))
@@ -85,10 +89,13 @@ const MODULES: &[Module] = &[
     },
 ];
 
-async fn tv_apk() -> ([(&'static str, &'static str); 2], Bytes) {
+async fn tv_apk() -> ([(&'static str, &'static str); 5], Bytes) {
     (
         [
             ("content-type", "application/vnd.android.package-archive"),
+            ("cache-control", "no-store"),
+            ("x-localmediatv-code", env!("TV_CODE")),
+            ("x-localmediatv-version", env!("TV_VERSION")),
             (
                 "content-disposition",
                 "attachment; filename=LocalMediaTV.apk",

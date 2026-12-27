@@ -23,6 +23,10 @@ header,.folders button,.controls,.pill,.title{display:flex;align-items:center}
 #refresh{margin-left:auto}
 #apk{color:var(--accent);text-decoration:none;border-radius:.72em;margin-left:.7em}
 #apk:hover{background:#263442}
+#tvUpdate{gap:.65em;margin-left:.85em;color:#ffda99;background:#392c23}
+#tvUpdate:hover,#tvUpdate:focus{background:#543c26}
+#tvUpdate b{display:grid;place-items:center;width:1.35em;height:1.35em;border-radius:50%;background:#ffca76;color:#281708;font:bold 1.18em/1 Arial,sans-serif}
+#tvHelp{margin:1em 0 0;padding:1em 1.2em;background:#1c2732;border-radius:.72em;overflow-wrap:anywhere}
 #resume{width:100%;margin-top:1.45em;padding:1em 1.15em;background:#183338;gap:1em}
 #resume b{color:var(--accent)}
 #resume .name{flex:1}
@@ -91,8 +95,10 @@ main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em
 <button id="back" class="pill" hidden aria-label="На уровень выше"><svg><use href="#i-back"/></svg></button>
 <h1 id="heading">Медиатека</h1>
 <button class="pill" id="refresh"><svg><use href="#i-refresh"/></svg>Обновить</button>
+<button class="pill" id="tvUpdate" hidden><b aria-hidden="true">!</b><span>Обновить приложение</span></button>
 <a class="pill" id="apk" href="/LocalMediaTV.apk" download="LocalMediaTV.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Android TV · Скачать APK</a>
 </header>
+<p id="tvHelp" role="status" hidden></p>
 <button id="resume" class="pill" hidden><b id="resumeAction">▶ Продолжить</b><span id="resumeName" class="name"></span><span id="resumeTime"></span></button>
 <div id="message">Открываем папку…</div>
 <section hidden><h2>Папки<span id="nf"></span></h2><div class="grid folders" id="folders"></div></section>
@@ -351,9 +357,10 @@ function move(key){
    if(key==='ArrowDown')focusCard(lastCard||folders.firstChild||videos.firstChild);
    return;
   }
-  if(key==='ArrowLeft'&&from===$('apk'))focusCard($('refresh'));
+  var extra=$('tvUpdate').hidden?$('apk'):$('tvUpdate');
+  if(key==='ArrowLeft'&&from===extra)focusCard($('refresh'));
   else if(key==='ArrowLeft'&&path)focusCard($('back'));
-  if(key==='ArrowRight'&&from!==$('apk'))focusCard(from===$('refresh')&&!$('apk').hidden?$('apk'):$('refresh'));
+  if(key==='ArrowRight'&&from!==extra)focusCard(from===$('refresh')&&!extra.hidden?extra:$('refresh'));
   if(key==='ArrowDown')focusCard(!resume.hidden?resume:lastCard||folders.firstChild||videos.firstChild);
   return;
  }

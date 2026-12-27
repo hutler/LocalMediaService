@@ -37,7 +37,7 @@ fn local_server() {
         .spawn()
         .unwrap();
     let _fixture = Fixture(proc, dir);
-    let raw = |url: &str, headers: &str| {
+    let request = |method: &str, url: &str, headers: &str| {
         let mut sock = (0..100)
             .find_map(|_| {
                 thread::sleep(Duration::from_millis(20));
@@ -47,13 +47,14 @@ fn local_server() {
         sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         write!(
             sock,
-            "GET {url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n{headers}\r\n"
+            "{method} {url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n{headers}\r\n"
         )
         .unwrap();
         let mut s = Vec::new();
         sock.read_to_end(&mut s).unwrap();
         s
     };
+    let raw = |url: &str, headers: &str| request("GET", url, headers);
     let get = |url: &str, headers: &str| String::from_utf8(raw(url, headers)).unwrap();
     let html = get("/", "");
     assert!(
@@ -62,10 +63,22 @@ fn local_server() {
             && html.contains("mediaRemote")
             && html.contains("resumeAction")
             && html.contains("local-media.watch.")
+            && html.contains("id=\"tvUpdate\"")
+            && html.contains("X-LocalMediaTV-Code")
             && html.contains(".watch.watched")
             && html.contains("href=\"/LocalMediaTV.apk\"")
             && !html.contains("/* extension scripts */")
     );
+    let head = String::from_utf8(request("HEAD", "/LocalMediaTV.apk", "")).unwrap();
+    assert!(head.starts_with("HTTP/1.1 200"));
+    assert!(head.contains(concat!("x-localmediatv-code: ", env!("TV_CODE"), "\r\n")));
+    assert!(head.contains(concat!(
+        "x-localmediatv-version: ",
+        env!("TV_VERSION"),
+        "\r\n"
+    )));
+    assert!(head.contains("cache-control: no-store"));
+    assert!(head.ends_with("\r\n\r\n"));
     let apk = raw("/LocalMediaTV.apk", "");
     let split = apk.windows(4).position(|s| s == b"\r\n\r\n").unwrap();
     let header = std::str::from_utf8(&apk[..split]).unwrap().to_lowercase();
