@@ -20,7 +20,7 @@ const EXTS: &[&str] = &[
     "mp4", "m4v", "mkv", "mov", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts",
     "3gp", "ogv", "vob", "divx", "m2v",
 ];
-fn skip(meta: &fs::Metadata) -> bool {
+pub(crate) fn skip(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -38,7 +38,7 @@ fn extension(path: &Path) -> String {
         .to_string_lossy()
         .to_ascii_lowercase()
 }
-fn valid(part: &str) -> bool {
+pub(crate) fn valid(part: &str) -> bool {
     !part.is_empty()
         && !part.starts_with('.')
         && !part.ends_with(['.', ' '])
@@ -110,6 +110,52 @@ pub async fn entry(
     }))
 }
 
+// Compare digit runs by their significant length, then digits. No integer
+// conversion, so even long numbers and mixed zero padding are supported.
+fn sort_key(name: &str) -> Vec<u8> {
+    let lower = name.to_lowercase();
+    let mut rest = lower.as_bytes();
+    let mut key = Vec::with_capacity(rest.len());
+    while let Some(&first) = rest.first() {
+        if first.is_ascii_digit() {
+            let n = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+            let zeros = rest[..n].iter().take_while(|&&c| c == b'0').count();
+            key.push(b'0');
+            key.extend_from_slice(&((n - zeros) as u32).to_be_bytes());
+            key.extend_from_slice(&rest[zeros..n]);
+            rest = &rest[n..];
+        } else {
+            key.push(first);
+            rest = &rest[1..];
+        }
+    }
+    key
+}
+
+#[test]
+fn numeric_episode_order() {
+    let mut names = [
+        "Сезон 10",
+        "Сезон 2",
+        "Show.S2E1",
+        "Show.S01E10",
+        "show.S1E2",
+        "Show.S1E01",
+    ];
+    names.sort_by_cached_key(|s| sort_key(s));
+    assert_eq!(
+        names,
+        [
+            "Show.S1E01",
+            "show.S1E2",
+            "Show.S01E10",
+            "Show.S2E1",
+            "Сезон 2",
+            "Сезон 10"
+        ]
+    );
+}
+
 pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<Value>, Code> {
     let root = app.root.clone();
     let entries = tokio::task::spawn_blocking(move || {
@@ -134,7 +180,7 @@ pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<
                 })
             })
             .collect();
-        entries.sort_by_cached_key(|e| (e.size.is_some(), e.name.to_lowercase()));
+        entries.sort_by_cached_key(|e| (e.size.is_some(), sort_key(&e.name)));
         Ok::<_, Code>(entries)
     })
     .await

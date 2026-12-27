@@ -104,13 +104,15 @@ async fn stream(
         return Err(Code::BAD_REQUEST);
     }
     let path = catalog::resolve(&app.root, &q.p, false)?;
-    let plan = extensions::prepare(&app, &q, addr.ip());
+    let mut plan = extensions::prepare(&app, &q, addr.ip());
     if plan.audio.is_some() || plan.overlay.is_some() {
         let meta = app.media.info(&path).await?;
-        if plan.audio.is_some_and(|id| id >= meta.sound.len())
-            || plan
-                .overlay
-                .is_some_and(|id| !meta.subs.get(id).is_some_and(|s| s.bitmap))
+        if let Some(id) = plan.audio {
+            plan.external = meta.sound.get(id).ok_or(Code::BAD_REQUEST)?.source.clone();
+        }
+        if plan
+            .overlay
+            .is_some_and(|id| !meta.subs.get(id).is_some_and(|s| s.bitmap))
         {
             return Err(Code::BAD_REQUEST);
         }

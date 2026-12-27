@@ -94,7 +94,7 @@ impl Media {
             "-protocol_whitelist",
             "file",
             "-format_whitelist",
-            "mov,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegvideo,ogg,m4v,mp4,m4a,3gp,3g2,mj2",
+            "mov,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegvideo,ogg,m4v,mp4,m4a,3gp,3g2,mj2,aac,ac3,eac3,dts,mp3,flac,wav",
             "-i",
         ])
         .arg(path);
@@ -228,7 +228,21 @@ impl Media {
     }
     pub async fn info(&self, path: &Path) -> Result<Info, Code> {
         let log = self.cached(path, Kind::Info).await?;
-        Ok(tracks::inspect(&String::from_utf8_lossy(&log)))
+        let mut info = tracks::inspect(&String::from_utf8_lossy(&log));
+        let video = path.to_owned();
+        let files = tokio::task::spawn_blocking(move || crate::sidecar::find(&video))
+            .await
+            .unwrap_or_default();
+        for (extra, label) in files {
+            if let Ok(bytes) = self.cached(&extra, Kind::Info).await {
+                info.add_audio(
+                    &extra,
+                    &label,
+                    tracks::inspect(&String::from_utf8_lossy(&bytes)),
+                );
+            }
+        }
+        Ok(info)
     }
     pub async fn thumb(&self, path: &Path) -> Result<Bytes, Code> {
         self.cached(path, Kind::Preview).await
@@ -334,6 +348,7 @@ pub struct Plan {
     pub start: f64,
     pub height: u32,
     pub audio: Option<usize>,
+    pub external: Option<(PathBuf, usize)>,
     pub overlay: Option<usize>,
     pub watch: Option<Watch>,
 }
@@ -365,6 +380,15 @@ impl Plan {
             format!("scale={dims},format=yuv420p")
         };
         Media::input(cmd, path);
+        let audio_map = if let Some((source, index)) = &self.external {
+            cmd.args(["-ss", &format!("{:.3}", self.start)]);
+            Media::input(cmd, source);
+            cmd.args(["-af", "apad", "-shortest"]);
+            format!("1:a:{index}")
+        } else {
+            self.audio
+                .map_or("0:a:0?".to_string(), |i| format!("0:a:{i}"))
+        };
         if let Some(s) = self.overlay {
             cmd.args([
                 "-filter_complex",
@@ -377,9 +401,7 @@ impl Plan {
         }
         cmd.args([
             "-map",
-            &self
-                .audio
-                .map_or("0:a:0?".to_string(), |i| format!("0:a:{i}")),
+            &audio_map,
             "-map_metadata",
             "-1",
             "-map_chapters",

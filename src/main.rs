@@ -6,6 +6,7 @@ mod lan;
 mod media;
 mod monitor;
 mod server;
+mod sidecar;
 mod tracks;
 #[cfg(unix)]
 mod unix;

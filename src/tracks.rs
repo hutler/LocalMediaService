@@ -14,6 +14,9 @@ pub struct Track {
     title: String,
     forced: bool,
     pub bitmap: bool,
+    pub external: bool,
+    #[serde(skip)]
+    pub source: Option<(std::path::PathBuf, usize)>,
 }
 #[derive(Default, Serialize, Clone, Debug)]
 pub struct Info {
@@ -24,6 +27,21 @@ pub struct Info {
     pub sound: Vec<Track>,
     pub subs: Vec<Track>,
     chapters: Vec<Chapter>,
+}
+impl Info {
+    pub fn add_audio(&mut self, path: &std::path::Path, label: &str, extra: Info) {
+        for mut track in extra.sound {
+            track.source = Some((path.to_owned(), track.id));
+            track.external = true;
+            track.id = self.sound.len();
+            if track.title.is_empty() {
+                track.title = label.to_owned();
+            } else if !label.is_empty() && !track.title.eq_ignore_ascii_case(label) {
+                track.title = format!("{label} · {}", track.title);
+            }
+            self.sound.push(track);
+        }
+    }
 }
 
 fn title(block: &str) -> String {
@@ -128,6 +146,7 @@ pub fn inspect(log: &str) -> Info {
                 codec,
                 "hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub"
             ),
+            ..Track::default()
         });
     }
     if let Some(t) = info.sound.first() {

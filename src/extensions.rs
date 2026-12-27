@@ -43,6 +43,12 @@ const MODULES: &[Module] = &[
         ..EMPTY
     },
     Module {
+        name: "Series",
+        js: include_str!("../Modules/Series.js"),
+        css: include_str!("../Modules/Series.css"),
+        ..EMPTY
+    },
+    Module {
         name: "Tracks",
         js: include_str!("../Modules/Tracks.js"),
         css: include_str!("../Modules/Tracks.css"),
@@ -118,6 +124,7 @@ pub fn prepare(app: &Shared, q: &Params, ip: IpAddr) -> Plan {
         start: q.t,
         height: 1080,
         audio: None,
+        external: None,
         overlay: None,
         watch: None,
     };

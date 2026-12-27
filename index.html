@@ -150,6 +150,7 @@ function list(p){
   if(id!==request)return;
   ff=data.ffmpeg;
   emit('catalog',data.modules);
+  emit('sort',data.entries);
   var focus=null;
   data.entries.forEach(function(entry){
    var folder=entry.size===null, name=entry.name, full=(p?p+'/':'')+name;
@@ -249,25 +250,34 @@ function start(usePC,at,paused){
  emit('started');
 }
 var lastButton;
-function openMovie(full,name,button,at){
+function openMovie(full,name,button,at,entry){
  var id=++active;
  lastButton=button;file=full;duration=0;dragging=false;
  $('filename').textContent=name;$('mode').hidden=!ff;
  player.hidden=false;$('library').hidden=true;$('play').focus();hint();
  $('play').innerHTML=icon('play');
- emit('open',button.entry);
- start(ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name),at||0);
+ emit('open',entry||button.entry);
+ var wait=ff&&emit('waitForAudio'), viaPC=ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name);
+ if(wait){
+  $('notice').textContent='Выбор озвучки…';
+  $('mode').disabled=true;loadingAt=at||0;seek.disabled=true;pc=false;
+ }else start(viaPC,at||0);
  if(ff)fetchJson('info',full).then(function(info){
   if(active!==id)return;
   duration=info.duration;update();
   emit('metadata',info);
-  if(!pc&&/\.(mp4|m4v)$/i.test(name)&&
-   ((info.video&&info.video!=='h264')||(info.audio&&info.audio!=='aac'&&info.audio!=='mp3')))start(true,now());
- }).catch(function(){});
+  var convert=/\.(mp4|m4v)$/i.test(name)&&
+   ((info.video&&info.video!=='h264')||(info.audio&&info.audio!=='aac'&&info.audio!=='mp3'));
+  if(wait)start(viaPC||convert,at||0);
+  else if((!pc&&convert)||emit('needsAudio'))start(true,now());
+ },function(){if(wait&&active===id)start(viaPC,at||0)});
 }
-function closeMovie(){
+function stopMovie(){
  emit('close');
  ++active;clearTimeout(timer);cancelSeek();file='';loadingAt=null;v.pause();v.removeAttribute('src');v.load();
+}
+function closeMovie(){
+ stopMovie();
  if(document.fullscreenElement)document.exitFullscreen();
  else if(document.webkitFullscreenElement)document.webkitExitFullscreen();
  player.hidden=true;$('library').hidden=false;
