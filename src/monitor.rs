@@ -43,11 +43,12 @@ impl Profile {
             json!({"Height":self.height,"Buffer":self.buffer}).to_string(),
         )
     }
-    fn target(self, stalls: u32) -> u32 {
-        if self.buffer > 0 {
-            self.buffer
+    fn target(self, state: &Pulse) -> u32 {
+        let buffer = state.buffer.filter(|_| state.pc).unwrap_or(self.buffer);
+        if buffer > 0 {
+            buffer
         } else {
-            match stalls {
+            match state.stalls {
                 0 => 15,
                 1 | 2 => 30,
                 _ => 60,
@@ -64,6 +65,9 @@ pub struct Pulse {
     pub position: f64,
     pub duration: f64,
     pub buffered: f64,
+    // Missing follows the desktop profile. Zero requests adaptive buffering.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    buffer: Option<u32>,
     pub paused: bool,
     pub pc: bool,
     pub input: String,
@@ -185,7 +189,7 @@ impl Monitor {
                 let state = v.state.clone()?;
                 Some(Snapshot {
                     ip: *ip,
-                    target: profile.target(state.stalls),
+                    target: profile.target(&state),
                     state,
                     enc: v.meter.lock().unwrap().clone(),
                 })
@@ -251,7 +255,7 @@ impl Watch {
             return false;
         }
         let encoded = self.meter.lock().unwrap().time;
-        let target = profile.target(p.stalls) as f64;
+        let target = profile.target(p) as f64;
         encoded >= 2.
             && (p.buffered >= target
                 || (p.buffered >= 1. && self.start + encoded - p.position >= target + 6.))
@@ -276,6 +280,7 @@ pub async fn pulse(
         return Ok(Code::NO_CONTENT.into_response());
     }
     if p.name.chars().count() > 260
+        || p.buffer.is_some_and(|b| !BUFFERS.contains(&b))
         || p.input.len() > 240
         || p.output.len() > 120
         || [p.buffered, p.duration, p.position]
@@ -285,7 +290,7 @@ pub async fn pulse(
         return Err(Code::BAD_REQUEST);
     }
     let profile = monitor.config();
-    let target = profile.target(p.stalls);
+    let target = profile.target(&p);
     monitor
         .with_client(addr.ip(), &p.id.clone(), |v| v.state = Some(p))
         .ok_or(Code::BAD_REQUEST)?;
@@ -366,5 +371,50 @@ fn sleep_request_tracks_all_viewers() {
 fn legacy_profile_and_auto() {
     let config = serde_json::from_str::<Profile>(r#"{"Height":720,"Buffer":0}"#).unwrap();
     assert_eq!(config.height, 720);
-    assert_eq!([0, 1, 3].map(|s| config.target(s)), [15, 30, 60]);
+    let state = |stalls| Pulse {
+        stalls,
+        ..Default::default()
+    };
+    assert_eq!([0, 1, 3].map(|s| config.target(&state(s))), [15, 30, 60]);
+}
+
+#[test]
+fn buffer_is_scoped_to_the_transcode_session() {
+    let monitor = Arc::new(Monitor::new(Profile {
+        height: 720,
+        buffer: 15,
+    }));
+    let ip = IpAddr::from([127, 0, 0, 1]);
+    let viewer = |id: &str, buffer| {
+        let watch = monitor.watch(ip, id, 0.).unwrap();
+        watch.meter.lock().unwrap().time = 10.;
+        monitor
+            .with_client(ip, id, |v| {
+                v.state = Some(Pulse {
+                    id: id.into(),
+                    pc: true,
+                    buffer,
+                    buffered: 8.,
+                    stalls: 1,
+                    ..Default::default()
+                })
+            })
+            .unwrap();
+        watch
+    };
+    let tv = viewer("tv", Some(5));
+    let other = viewer("other", None);
+    let auto = viewer("auto", Some(0));
+    assert!(tv.wait());
+    assert!(!other.wait() && !auto.wait());
+    monitor.profile.lock().unwrap().buffer = 60;
+    let targets: HashMap<_, _> = monitor
+        .snapshot()
+        .into_iter()
+        .map(|v| (v.state.id, v.target))
+        .collect();
+    assert_eq!(
+        (targets["tv"], targets["other"], targets["auto"]),
+        (5, 60, 30)
+    );
 }

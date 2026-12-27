@@ -95,6 +95,10 @@
   'Автоматический переход запускает следующую серию через 5 секунд. Его можно отменить.');
  var layout=option('layout','Вид каталога',{tiles:'Плитки',list:'Список'},
   'Вид каталога меняется и в обычном режиме.',function(code){setMode(code==='list')});
+ var buffer=option('buffer','Буфер через ПК',
+  {server:'Как на сервере',auto:'Авто',s5:'5 с',s15:'15 с',s30:'30 с',s60:'60 с'},
+  'Запас видео на этом устройстве при просмотре через ПК. В режиме «Авто» после остановок на подкачку запас растёт с 15 до 30 и затем до 60 секунд. Прямым потоком управляет телевизор.');
+ buffer.hidden=true;
  element('h3','',body).textContent='Цветовая тема';
  var themes=element('div','',body);
  var exit=element('button','bladeExit',body);
@@ -209,10 +213,16 @@
    if(subtitles.value!=='off')defaults.subs=subtitles.value;
   },
   manualAdvance:function(){return enabled&&advance.value==='ask'},
+  defaultBuffer:function(preset){
+   if(enabled&&!buffer.hidden&&buffer.value!=='server')
+    preset.buffer=buffer.value==='auto'?0:Number(buffer.value.slice(1));
+  },
   catalog:function(){
    var focused=presets.contains(document.activeElement);
+   var current=source||document.activeElement;
+   if(!ff&&current===buffer){closePicker();focused=true}
+   buffer.hidden=!ff;
    if(audio){
-    var current=source||document.activeElement;
     if(!ff&&(current===audio||current===subtitles)){closePicker();focused=true}
     audio.hidden=subtitles.hidden=!ff;
    }

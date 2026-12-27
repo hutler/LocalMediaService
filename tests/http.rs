@@ -57,6 +57,29 @@ fn local_server() {
     };
     let raw = |url: &str, headers: &str| request("GET", url, headers);
     let get = |url: &str, headers: &str| String::from_utf8(raw(url, headers)).unwrap();
+    let pulse = |body: &str| {
+        let payload = format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len() + 2
+        );
+        String::from_utf8(request("POST", "/pulse", &payload)).unwrap()
+    };
+    for (fields, target) in [
+        ("", 15),
+        (r#","buffer":5"#, 5),
+        (r#","buffer":60"#, 60),
+        (r#","buffer":0,"stalls":2"#, 30),
+        (r#","buffer":0,"stalls":3"#, 60),
+    ] {
+        let reply = pulse(&format!(r#"{{"id":"tv","pc":true,"paused":true{fields}}}"#));
+        assert!(reply.starts_with("HTTP/1.1 200"));
+        let json: serde_json::Value =
+            serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(json["target"], target);
+        assert_eq!(json["buffer"], 15);
+    }
+    assert!(pulse(r#"{"id":"tv","pc":true,"buffer":999}"#).starts_with("HTTP/1.1 400"));
+    assert!(pulse(r#"{"id":"tv","end":true}"#).starts_with("HTTP/1.1 204"));
     let html = get("/", "");
     assert!(
         html.contains("Медиатека")

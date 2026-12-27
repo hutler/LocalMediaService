@@ -5,6 +5,7 @@
  // The picker edits a draft. Commit only on playback, and carry the choice
  // through seeks, track changes and automatic episode advances.
  var heights=[null,0,720,1080,2160],override;
+ var buffer=null,target=15;
  var quality=$('quality');
  function label(h){return h===2160?'До 4K':h?'До '+h+'p':'Авто'}
  var labels=heights.map(function(h){return h===null?'Как на сервере':label(h)});
@@ -39,7 +40,7 @@
    try{sink=ms.addSourceBuffer(mime)}catch(e){fail();return}
    function pump(){
     if(job!==state||sink.updating||ms.readyState!=='open')return;
-    if(buffered()>=(profile.target||profile.buffer||15)){
+    if(buffered()>=target){
      state.timer=setTimeout(pump,180);return;
     }
     if(v.currentTime>12&&sink.buffered.length&&sink.buffered.start(0)<v.currentTime-10){
@@ -74,11 +75,13 @@
   var data={id:sid,name:$('filename').textContent,position:now(),duration:duration||0,
    buffered:buffered(),paused:v.paused||v.ended||!!v.error,pc:pc,input:source,output:v.videoWidth?
     (pc?'H.264 ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
+  if(pc&&buffer!==null)data.buffer=buffer;
   fetch('/pulse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
    .then(function(r){if(r.ok&&!end)return r.json()})
    .then(function(next){
     if(!next||sid!==session||seq!==serial||!file)return;
     var change=profile.height!==next.height;profile=next;
+    if(data.pc)target=next.target;
     if(change&&ff&&override===null)start(pc||!!next.height,now(),v.paused);
    }).catch(function(){});
  }
@@ -98,6 +101,11 @@
   open:function(){
    // History can reopen a movie without going through the details picker.
    if(override===undefined)override=ff?heights[defaultChoice()]:null;
+   var preset={buffer:null};
+   emit('defaultBuffer',preset);
+   buffer=preset.buffer;
+   // Start with the requested size before the first heartbeat returns.
+   target=(buffer===null?profile.buffer:buffer)||15;
    source='';stalls=0;nativeOnly=false;sid=id();timerId=setInterval(function(){report(false)},1000);
   },
   prepare:function(opts){
