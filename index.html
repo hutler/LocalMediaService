@@ -96,7 +96,13 @@ svg{width:1.35em;height:1.35em;vertical-align:middle;fill:none;stroke:currentCol
 <div id="movieArt"></div>
 <div class="description"><small id="movieMeta"></small><h2 id="movieName"></h2>
 <small id="moviePath"></small><p id="movieProgress"></p>
+<button id="quality" hidden aria-controls="qualities" aria-expanded="false">Качество <strong id="qualityValue"></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 <button id="watch"></button><button id="restart">С начала</button><button id="mark"></button>
+</div>
+<div class="description" id="qualities" hidden>
+<h2>Качество видео</h2>
+<small>Для этого просмотра и следующих серий</small>
+<div id="presets"></div>
 </div></section></div>
 </main>
 <div id="player" hidden>
@@ -226,6 +232,7 @@ function stopMovie(){
 }
 function closeMovie(){
  stopMovie();
+ emit('endSession');
  if(document.fullscreenElement)document.exitFullscreen();
  else if(document.webkitFullscreenElement)document.webkitExitFullscreen();
  player.hidden=true;$('library').hidden=false;

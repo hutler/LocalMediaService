@@ -35,6 +35,7 @@ pub struct Params {
     pub overlay: Option<usize>,
     pub s: Option<usize>,
     pub sid: String,
+    pub height: Option<u32>,
 }
 
 pub struct App {
@@ -117,7 +118,10 @@ async fn stream(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Query(q): Query<Params>,
 ) -> Result<Response, Code> {
-    if !(0.0..=864000.).contains(&q.t) {
+    if !(0.0..=864000.).contains(&q.t)
+        || q.height
+            .is_some_and(|h| !crate::monitor::HEIGHTS.contains(&h))
+    {
         return Err(Code::BAD_REQUEST);
     }
     let path = catalog::resolve(&app.root, &q.p, false)?;

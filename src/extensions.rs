@@ -79,7 +79,8 @@ const MODULES: &[Module] = &[
         },
         options: |app| json!(app.monitor.config()),
         prepare: |app, q, ip, p| {
-            let h = app.monitor.config().height;
+            // An explicit zero requests Auto even if the desktop forces a preset.
+            let h = q.height.unwrap_or_else(|| app.monitor.config().height);
             if h != 0 {
                 p.height = h
             }

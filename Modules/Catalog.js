@@ -129,15 +129,16 @@ function subtitle(entry){
  var meta=entry.meta||{};
  return [meta.year,meta.genre].filter(Boolean).join(' · ')||bytes(entry.size);
 }
-function addVideo(dir,entry,id){
- var name=entry.name,full=join(dir,name),b=element('button','',videos);
+function addVideo(dir,entry,id,shortcut){
+ var name=entry.name,full=join(dir,name),b=shortcut?document.createElement('button'):element('button','',videos);
+ b.shortcut=shortcut;
  b.full=full;b.title=full;b.entry=entry;b.indexInGrid=videos.childElementCount-1;
  b.innerHTML='<div class="art">'+icon('play')+'<b></b></div><div class="info"><span class="name"></span><small></small></div>';
  var art=b.firstChild,tag=art.lastChild,label=b.querySelector('.name');
  tag.textContent=name.slice(name.lastIndexOf('.')+1).toUpperCase();
  label.textContent=name;b.lastChild.lastChild.textContent=subtitle(entry);
  if(ff){
-  var img=new Image();img.loading='lazy';img.alt='';
+  var img=new Image();img.loading=shortcut?'eager':'lazy';img.alt='';
   img.onload=img.onerror=function(e){
    if(id!==request)return;
    if(e.type==='error')img.remove();
@@ -285,21 +286,25 @@ function updateDetails(){
 }
 function showDetails(b,restore){
  if(!restore)history.pushState({detail:b.full,dir:path},'','#details');
- detailCard=b;selected[path]=b.full;lastCard=b;
+ detailCard=b;selected[path]=b.full;
+ if(!b.shortcut)lastCard=b;
+ emit('details');
  updateDetails();$('details').hidden=false;
  $('sidebar').inert=document.querySelector('.content').inert=true;
  $('watch').focus();
 }
 function dismissDetails(){
+ emit('dismissDetails');
  $('details').hidden=true;$('movieArt').textContent='';
  $('sidebar').inert=document.querySelector('.content').inert=false;
- focusCard(detailCard);detailCard=null;
+ focusCard(detailCard.shortcut||detailCard);detailCard=null;
  fill();
 }
 function watchMovie(restart){
+ emit('chooseQuality');
  var b=detailCard;dismissDetails();
  history.replaceState({movie:b.full,dir:path},'','#play');
- openMovie(b.full,b.entry.name,b,restart?0:b.mark&&b.mark.time);
+ openMovie(b.full,b.entry.name,b.shortcut||b,restart?0:b.mark&&b.mark.time,b.entry);
 }
 $('cancelDetails').onclick=function(){history.back()};
 $('details').onclick=function(e){if(e.target===$('details'))history.back()};
@@ -311,7 +316,8 @@ $('mark').onclick=function(){
  else updateDetails();
 };
 function detailsKey(key){
- var buttons=Array.prototype.filter.call($('details').querySelectorAll('button'),function(b){return !b.hidden});
+ if(emit('detailsKey',key))return true;
+ var buttons=Array.prototype.filter.call($('details').querySelectorAll('button'),function(b){return !!b.offsetWidth});
  var i=buttons.indexOf(document.activeElement);
  if(key==='Back')history.back();
  else if(key==='Enter'&&i>=0)buttons[i].click();

@@ -153,7 +153,8 @@
  function toggleMark(card){
   var full=card.full,entry=card.entry,dir=folder(full);
   var done=!(card.mark&&card.mark.done);
-  write(historyKey+full,done?{file:full,time:0,done:true,size:entry.size,stamp:entry.stamp}:null);
+  card.mark=done?{file:full,time:0,done:true,size:entry.size,stamp:entry.stamp}:null;
+  write(historyKey+full,card.mark);
   [lastKey,folderKey(dir)].forEach(function(key){
    var mark=read(key);
    if(mark&&mark.file===full)write(key,null);
@@ -162,8 +163,13 @@
  }
  button.onclick=function(){
   if(!target||button.hidden)return;
-  history.pushState({movie:target.file,dir:path},'','#play');
-  openMovie(target.file,button.entry.name,button,target.time);
+  var card=Array.prototype.find.call($('videos').children,function(b){return b.full===target.file});
+  if(!card){
+   // The bookmark may belong to a folder not loaded into the grid yet.
+   card=addVideo(folder(target.file),button.entry,request,button);
+   card.mark=target;
+  }
+  showDetails(card);
  };
  modules.push({
   bookmarks:bookmarks,mark:toggleMark,

@@ -68,6 +68,7 @@ fn local_server() {
             && html.contains("folderIcon")
             && html.contains("id=\"sidebar\"")
             && html.contains("id=\"details\"")
+            && html.contains("id=\"quality\"")
             && html.contains("function toggleBranch")
             && html.contains(".art.poster")
             && !html.contains("/* catalog scripts */")
@@ -128,6 +129,11 @@ fn local_server() {
         assert!(get(path, "").starts_with("HTTP/1.1 404"));
     }
     let partial = get("/file?p=clip.mp4", "Range: bytes=3-5\r\n");
+    for height in ["1", "719", "4320", "-1", "720p"] {
+        assert!(
+            get(&format!("/stream?p=clip.mp4&height={height}"), "").starts_with("HTTP/1.1 400")
+        );
+    }
     assert!(partial.starts_with("HTTP/1.1 206") && partial.ends_with("def"));
     assert!(get("/file?p=clip.mp4", "Range: bytes=11-\r\n").starts_with("HTTP/1.1 416"));
 }
