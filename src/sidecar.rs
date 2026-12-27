@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 const AUDIO: &[&str] = &[
     "mka", "aac", "ac3", "eac3", "dts", "m4a", "mp3", "flac", "opus", "ogg", "wav",
 ];
-const FOLDERS: &[&str] = &["audio", "sound", "звук", "озвучка", "аудио"];
+const AUDIO_FOLDERS: &[&str] = &["audio", "sound", "звук", "озвучка", "аудио"];
+const SUBTITLE_FOLDERS: &[&str] = &["subs", "subtitles"];
 const LANGS: &[&str] = &[
     "ru",
     "rus",
@@ -56,6 +57,13 @@ pub struct Files {
     pub subtitles: Vec<(PathBuf, String)>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Folder {
+    Video,
+    Audio,
+    Subtitles,
+}
+
 // Resolve sidecars solely from the already validated video's parent directory.
 // Only exact stems plus optional labels are accepted. Never follow links.
 pub fn find(video: &Path) -> Files {
@@ -65,8 +73,8 @@ pub fn find(video: &Path) -> Files {
         return found;
     };
     let stem = stem.to_lowercase();
-    let mut dirs = vec![(parent.to_owned(), 0, "".to_string())];
-    while let Some((dir, depth, label)) = dirs.pop() {
+    let mut dirs = vec![(parent.to_owned(), Folder::Video, String::new())];
+    while let Some((dir, folder, label)) = dirs.pop() {
         let Ok(entries) = fs::read_dir(dir) else {
             continue;
         };
@@ -78,29 +86,35 @@ pub fn find(video: &Path) -> Files {
                 continue;
             }
             let path = Path::new(&name);
-            let lower = name.to_lowercase();
-            let folder = depth == 0 && FOLDERS.contains(&lower.as_str());
-            let language = depth == 0 && LANGS.contains(&lower.as_str());
-            if (depth == 1 || folder || language)
+            // Inside a dedicated folder allow one level of language/studio labels.
+            let child = match folder {
+                Folder::Video => match name.to_lowercase().as_str() {
+                    s if AUDIO_FOLDERS.contains(&s) => Some((Folder::Audio, "")),
+                    s if SUBTITLE_FOLDERS.contains(&s) => Some((Folder::Subtitles, "")),
+                    s if LANGS.contains(&s) => Some((Folder::Audio, name.as_str())),
+                    _ => None,
+                },
+                _ if label.is_empty() => Some((folder, name.as_str())),
+                _ => None,
+            };
+            if let Some((kind, tag)) = child
                 && let Ok(meta) = entry.metadata()
                 && !skip(&meta)
                 && meta.is_dir()
             {
                 if dirs.len() < 32 {
-                    dirs.push((
-                        entry.path(),
-                        if folder { 1 } else { 2 },
-                        if folder { String::new() } else { name },
-                    ));
+                    dirs.push((entry.path(), kind, tag.to_owned()));
                 }
                 continue;
             }
             let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
                 continue;
             };
-            let tracks = if AUDIO.contains(&ext.to_ascii_lowercase().as_str()) {
+            let tracks = if folder != Folder::Subtitles
+                && AUDIO.contains(&ext.to_ascii_lowercase().as_str())
+            {
                 &mut found.audio
-            } else if depth == 0 && subtitle_format(path).is_some() {
+            } else if folder != Folder::Audio && subtitle_format(path).is_some() {
                 &mut found.subtitles
             } else {
                 continue;
@@ -124,6 +138,49 @@ pub fn find(video: &Path) -> Files {
     found.audio.sort_unstable();
     found.subtitles.sort_unstable();
     found
+}
+
+#[test]
+fn subtitle_folders_are_scoped_to_the_video_and_one_label() {
+    let root = std::env::temp_dir().join(format!("local-media-subs-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for dir in ["sUbS/RUS/Extra", "SUBTITLES/Студия", "eng", "Audio"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let expected = [
+        ("Show.1.srt", ""),
+        ("sUbS/Show.1.eng.vtt", "eng"),
+        ("sUbS/RUS/Show.1.forced.ASS", "RUS forced"),
+        ("SUBTITLES/Show.1.ssa", ""),
+        ("SUBTITLES/Студия/Show.1.ru.srt", "Студия ru"),
+    ];
+    for (name, _) in expected {
+        fs::write(root.join(name), b"").unwrap();
+    }
+    for other in [
+        "sUbS/Show.10.ru.srt",
+        "SUBTITLES/Show.1.2.srt",
+        "sUbS/RUS/Extra/Show.1.srt",
+        "sUbS/Show.1.mka",
+        "SUBTITLES/Студия/Show.1.ac3",
+        "eng/Show.1.srt",
+        "Audio/Show.1.srt",
+        "eng/Show.1.ac3",
+    ] {
+        fs::write(root.join(other), b"").unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("eng"), root.join("sUbS/Link")).unwrap();
+    let files = find(&root.join("Show.1.mkv"));
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+        files.audio,
+        vec![(root.join("eng/Show.1.ac3"), "eng".into())]
+    );
+    assert_eq!(files.subtitles.len(), expected.len());
+    for (name, label) in expected {
+        assert!(files.subtitles.contains(&(root.join(name), label.into())));
+    }
 }
 
 #[test]
