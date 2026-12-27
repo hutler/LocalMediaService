@@ -29,11 +29,13 @@ fn clock(raw: &str) -> Option<f64> {
 }
 
 pub fn inspect(log: &str) -> Info {
-    let mut info = Info::default();
-    info.duration = log
-        .lines()
-        .find_map(|line| clock(line.trim().strip_prefix("Duration: ")?.split(',').next()?))
-        .unwrap_or_default();
+    let mut info = Info {
+        duration: log
+            .lines()
+            .find_map(|line| clock(line.trim().strip_prefix("Duration: ")?.split(',').next()?))
+            .unwrap_or_default(),
+        ..Info::default()
+    };
     for block in log.split("\n  Stream #0:").skip(1) {
         let Some((index, desc)) = block.lines().next().and_then(|line| line.split_once(": "))
         else {

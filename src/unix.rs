@@ -1,4 +1,5 @@
 use crate::{BUFFERS, Desktop, HEIGHTS, Profile};
+use std::sync::Arc;
 use tao::{
     event::{Event, StartCause},
     event_loop::{ControlFlow, EventLoopBuilder},
@@ -97,9 +98,9 @@ pub fn run() {
         el
     };
     let proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |event| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = proxy.send_event(event);
-    }));
+    })));
     let mut app = Desktop::new();
     let mut tray = None;
     event_loop.run(move |event, _, control| {
