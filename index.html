@@ -136,6 +136,21 @@ var folderIcon='<svg viewBox="0 0 32 28" aria-hidden="true">'+
  '<path fill="currentColor" d="M6 12h23a2 2 0 0 1 2 2.5l-2 8A3.3 3.3 0 0 1 26 25H4a2.5 2.5 0 0 1-2.5-3l1.6-7.5A3 3 0 0 1 6 12z"/></svg>';
 function api(route,p){return '/'+route+'?p='+encodeURIComponent(p)}
 function fetchJson(route,p){return fetch(api(route,p)).then(function(r){if(!r.ok)throw Error();return r.json()})}
+// File names stay authoritative for navigation, playback, episodes and history.
+function movieLabel(el,full,entry,prefix){
+ prefix=prefix||'';
+ el.movieEntry=entry;
+ el.textContent=prefix+(entry.title||entry.name);
+ if(!ff||entry.title!==undefined)return;
+ if(!entry.titleRequest){
+  entry.titleRequest=fetchJson('title',full).then(function(title){
+   if(typeof title==='string')entry.title=title.trim();
+  }).catch(function(){}).then(function(){entry.titleRequest=null});
+ }
+ entry.titleRequest.then(function(){
+  if(el.movieEntry===entry&&entry.title)el.textContent=prefix+entry.title;
+ });
+}
 function bytes(n){return n>=1073741824?(n/1073741824).toFixed(1)+' ГБ':Math.max(1,Math.round(n/1048576))+' МБ'}
 function navigate(p){history.pushState({dir:p},'','#'+encodeURIComponent(p));list(p)}
 function up(){if(path)history.back()}
@@ -178,10 +193,14 @@ function list(p){
     var cut=name.lastIndexOf('.');
     b.innerHTML='<div class="art">'+icon('play')+'<b></b></div><span class="name"></span><small></small>';
     b.querySelector('b').textContent=name.slice(cut+1).toUpperCase();
-    b.querySelector('.name').textContent=name.slice(0,cut);
+    b.querySelector('.name').textContent=name;
     b.lastChild.textContent=bytes(entry.size);
     if(ff){
-     var img=new Image();img.loading='lazy';img.alt='';img.onerror=function(){img.remove()};
+     var img=new Image();img.loading='lazy';img.alt='';
+     img.onload=img.onerror=function(e){
+      if(e.type==='error')img.remove();
+      if(id===request)movieLabel(b.querySelector('.name'),full,entry);
+     };
      b.firstChild.insertBefore(img,b.querySelector('b'));
      img.src=api('thumb',full)+'&v='+entry.stamp;
     }
@@ -268,10 +287,11 @@ var lastButton;
 function openMovie(full,name,button,at,entry){
  var id=++active;
  lastButton=button;file=full;duration=0;dragging=false;
- $('filename').textContent=name;$('mode').hidden=!ff;
+ entry=entry||button.entry||{name:name};
+ $('filename').textContent=entry.title||name;$('mode').hidden=!ff;
  player.hidden=false;$('library').hidden=true;$('play').focus();hint();
  $('play').innerHTML=icon('play');
- emit('open',entry||button.entry);
+ emit('open',entry);
  var wait=ff&&emit('waitForAudio'), viaPC=ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name);
  if(wait){
   $('notice').textContent='Выбор озвучки…';
@@ -279,6 +299,10 @@ function openMovie(full,name,button,at,entry){
  }else start(viaPC,at||0);
  if(ff)fetchJson('info',full).then(function(info){
   if(active!==id)return;
+  if(info.title){
+   entry.title=info.title;
+   $('filename').textContent=entry.title;
+  }
   duration=info.duration;update();
   emit('metadata',info);
   var convert=/\.(mp4|m4v)$/i.test(name)&&

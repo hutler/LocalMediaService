@@ -108,6 +108,9 @@ fn local_server() {
         "/entry?p=..%2Fclip.mp4",
         "/entry?p=missing.mp4",
         "/entry?p=outside",
+        "/title?p=private.txt",
+        "/title?p=..%2Fclip.mp4",
+        "/title?p=outside",
         "/list?p=outside",
         "/list?p=..",
     ] {

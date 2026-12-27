@@ -87,6 +87,10 @@ async fn info(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json
     let file = catalog::resolve(&app.root, &q.p, false)?;
     Ok(Json(app.media.info(&file).await?))
 }
+async fn title(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<String>, Code> {
+    let file = catalog::resolve(&app.root, &q.p, false)?;
+    Ok(Json(app.media.title(&file).await?))
+}
 async fn thumb(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Response, Code> {
     let path = catalog::resolve(&app.root, &q.p, false)?;
     Ok((
@@ -149,6 +153,7 @@ impl Server {
             .route("/list", get(catalog::list))
             .route("/file", get(catalog::file))
             .route("/thumb", get(thumb))
+            .route("/title", get(title))
             .route("/info", get(info))
             .route("/stream", get(stream))
             .layer(DefaultBodyLimit::max(4096))

@@ -35,6 +35,7 @@ struct Item {
     changed: SystemTime,
     kind: Kind,
     bytes: Bytes,
+    title: String,
 }
 #[derive(Default)]
 struct Cache {
@@ -43,13 +44,13 @@ struct Cache {
 }
 impl Cache {
     fn add(&mut self, item: Item) {
-        let cost = item.bytes.len() + 512;
+        let cost = item.bytes.len() + item.title.len() + 512;
         if cost > LIMIT {
             return;
         }
         while self.size + cost > LIMIT {
             if let Some(old) = self.items.pop_front() {
-                self.size -= old.bytes.len() + 512
+                self.size -= old.bytes.len() + old.title.len() + 512
             }
         }
         self.size += cost;
@@ -100,9 +101,9 @@ impl Media {
         .arg(path);
     }
 
-    async fn capture(&self, path: &Path, kind: Kind, seek: &str) -> Result<Bytes, Code> {
+    async fn capture(&self, path: &Path, kind: Kind, seek: &str) -> Result<(Bytes, String), Code> {
         let mut cmd = self.command()?;
-        if kind != Kind::Info {
+        if matches!(kind, Kind::Caption(_)) {
             cmd.args(["-loglevel", "error"]).stderr(Stdio::null());
         }
         if kind == Kind::Preview {
@@ -143,34 +144,38 @@ impl Media {
             }
         }
         let mut child = cmd.spawn().map_err(|_| Code::SERVICE_UNAVAILABLE)?;
-        let mut data = Vec::new();
-        const MAX: u64 = 4 * 1024 * 1024;
-        let result = if kind == Kind::Info {
-            child
-                .stderr
-                .take()
-                .unwrap()
+        async fn read(pipe: impl tokio::io::AsyncRead + Unpin) -> Result<Bytes, Code> {
+            const MAX: u64 = 4 * 1024 * 1024;
+            let mut data = Vec::new();
+            let size = pipe
                 .take(MAX + 1)
                 .read_to_end(&mut data)
                 .await
-        } else {
-            child
-                .stdout
-                .take()
-                .unwrap()
-                .take(MAX + 1)
-                .read_to_end(&mut data)
-                .await
-        };
-        if result.map_err(|_| Code::BAD_GATEWAY)? as u64 > MAX {
-            return Err(Code::PAYLOAD_TOO_LARGE);
+                .map_err(|_| Code::BAD_GATEWAY)?;
+            if size as u64 > MAX {
+                return Err(Code::PAYLOAD_TOO_LARGE);
+            }
+            Ok(data.into())
         }
+        let (data, title) = match kind {
+            Kind::Preview => {
+                // Drain both pipes concurrently. The thumbnail job already reads the
+                // container metadata, so the catalog needs no extra FFmpeg process.
+                let (jpeg, log) = tokio::try_join!(
+                    read(child.stdout.take().unwrap()),
+                    read(child.stderr.take().unwrap())
+                )?;
+                (jpeg, tracks::movie_title(&String::from_utf8_lossy(&log)))
+            }
+            Kind::Info => (read(child.stderr.take().unwrap()).await?, String::new()),
+            Kind::Caption(_) => (read(child.stdout.take().unwrap()).await?, String::new()),
+        };
         let status = child.wait().await.map_err(|_| Code::BAD_GATEWAY)?;
         // ffmpeg -i intentionally has no output file and exits nonzero.
         if kind != Kind::Info && !status.success() {
             return Err(Code::UNPROCESSABLE_ENTITY);
         }
-        Ok(data.into())
+        Ok((data, title))
     }
 
     async fn cached(&self, path: &Path, kind: Kind) -> Result<Bytes, Code> {
@@ -205,9 +210,9 @@ impl Media {
         } else {
             12
         };
-        let data = timeout(Duration::from_secs(seconds), async {
+        let (data, title) = timeout(Duration::from_secs(seconds), async {
             let b = self.capture(path, kind, "3").await?;
-            if kind == Kind::Preview && b.is_empty() {
+            if kind == Kind::Preview && b.0.is_empty() {
                 self.capture(path, kind, "0").await
             } else {
                 Ok(b)
@@ -223,6 +228,7 @@ impl Media {
             kind,
             changed,
             bytes: data.clone(),
+            title,
         });
         Ok(data)
     }
@@ -246,6 +252,26 @@ impl Media {
     }
     pub async fn thumb(&self, path: &Path) -> Result<Bytes, Code> {
         self.cached(path, Kind::Preview).await
+    }
+    pub async fn title(&self, path: &Path) -> Result<String, Code> {
+        let changed = path
+            .metadata()
+            .and_then(|m| m.modified())
+            .map_err(|_| Code::NOT_FOUND)?;
+        if let Some(item) = self
+            .cache
+            .lock()
+            .unwrap()
+            .items
+            .iter()
+            .rev()
+            .find(|i| i.kind == Kind::Preview && i.changed == changed && i.path == path)
+        {
+            return Ok(item.title.clone());
+        }
+        // A saved or upcoming movie may be outside the visible directory.
+        let log = self.cached(path, Kind::Info).await?;
+        Ok(tracks::movie_title(&String::from_utf8_lossy(&log)))
     }
     pub async fn captions(&self, path: &Path, id: usize) -> Result<Bytes, Code> {
         let info = self.info(path).await?;

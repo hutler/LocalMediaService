@@ -69,13 +69,12 @@
  window.addEventListener('pagehide',save);
  document.addEventListener('visibilitychange',function(){if(document.hidden)save()});
 
- function showTarget(mark){
+ function showTarget(mark,entry){
   target=mark;button.hidden=!target;
   if(!mark)return;
-  var name=mark.file.split('/').pop();
-  button.entry={name:name,stamp:mark.stamp,size:mark.size};
+  button.entry=entry;
   $('resumeAction').textContent=mark.time?'▶ Продолжить':'▶ Следующая серия';
-  $('resumeName').textContent=name;
+  movieLabel($('resumeName'),mark.file,entry);
   $('resumeTime').textContent=mark.time?clock(mark.time):'';
  }
  function decorate(card,mark,here){
@@ -121,7 +120,7 @@
   function verify(entry){
    if(request!==id||!player.hidden)return;
    if(!matches(mark,entry)){write(key,null);return}
-   showTarget(mark);
+   showTarget(mark,entry);
    if(focus&&document.activeElement===first){
     if(match)lastCard=match;
     focusCard(button);

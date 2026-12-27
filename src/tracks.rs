@@ -20,6 +20,7 @@ pub struct Track {
 }
 #[derive(Default, Serialize, Clone, Debug)]
 pub struct Info {
+    title: String,
     duration: f64,
     video: String,
     audio: String,
@@ -42,6 +43,33 @@ impl Info {
             self.sound.push(track);
         }
     }
+}
+
+// Only the container's own metadata describes the movie. A later title can
+// belong to a chapter, a track, or the generated thumbnail's output stream.
+pub fn movie_title(log: &str) -> String {
+    let mut input = log
+        .lines()
+        .skip_while(|line| !line.starts_with("Input #0,"));
+    input.next();
+    if input.next().map(str::trim) != Some("Metadata:") {
+        return String::new();
+    }
+    input
+        .take_while(|line| line.starts_with("    "))
+        .find_map(|line| {
+            let (key, value) = line.trim().split_once(':')?;
+            let value = value.trim();
+            if !key.trim().eq_ignore_ascii_case("title")
+                || value.is_empty()
+                || value.contains(char::REPLACEMENT_CHARACTER)
+                || value.contains(char::is_control)
+            {
+                return None;
+            }
+            Some(value.chars().take(256).collect())
+        })
+        .unwrap_or_default()
 }
 
 fn title(block: &str) -> String {
@@ -92,6 +120,7 @@ fn clock(raw: &str) -> Option<f64> {
 
 pub fn inspect(log: &str) -> Info {
     let mut info = Info {
+        title: movie_title(log),
         duration: log
             .lines()
             .find_map(|line| clock(line.trim().strip_prefix("Duration: ")?.split(',').next()?))
@@ -153,6 +182,25 @@ pub fn inspect(log: &str) -> Info {
         info.audio = t.codec.clone()
     }
     info
+}
+
+#[test]
+fn movie_title_uses_only_input_container_metadata() {
+    let tracks = "  Duration: 00:01:00, bitrate: 300 kb/s\n  Chapters:\n    Chapter #0:0: start 0, end 2\n      Metadata:\n        title : Intro\n  Stream #0:1: Audio: aac\n    Metadata:\n      title : Studio\nOutput #0, image2pipe, to 'pipe:1':\n  Metadata:\n    title : Output";
+    let header = "Input #0, matroska,webm, from 'file.mkv':\n";
+    for metadata in [
+        "",
+        "  Metadata:\n    title :   \n",
+        "  Metadata:\n    encoder : abc\n",
+    ] {
+        assert_eq!(movie_title(&format!("{header}{metadata}{tracks}")), "");
+    }
+    let log =
+        format!("warning\n{header}  Metadata:\n    TITLE   :  Фильм: Ветер & море  \n{tracks}");
+    let info = inspect(&log);
+    assert_eq!(info.title, "Фильм: Ветер & море");
+    assert_eq!(info.chapters[0].title, "Intro");
+    assert_eq!(info.sound[0].title, "Studio");
 }
 
 #[test]

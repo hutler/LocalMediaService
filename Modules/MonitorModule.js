@@ -59,7 +59,7 @@
  function report(end){
   if(!sid||!file)return;
   var session=sid,seq=++serial;
-  var data={id:sid,name:file.split('/').pop(),position:now(),duration:duration||0,
+  var data={id:sid,name:$('filename').textContent,position:now(),duration:duration||0,
    buffered:buffered(),paused:v.paused,pc:pc,input:source,output:v.videoWidth?
     (pc?'H.264 ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
   fetch('/pulse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})

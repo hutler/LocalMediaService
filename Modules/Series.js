@@ -71,7 +71,7 @@ function seriesKey(full){
  function promptNext(){
   if(!next||!box.hidden||emit('busy'))return;
   var seconds=5;
-  title.textContent='Далее · '+next.name;
+  movieLabel(title,(dir?dir+'/':'')+next.name,next,'Далее · ');
   function refresh(){go.textContent='Смотреть · '+seconds+' с'}
   refresh();box.hidden=false;go.focus();show();
   tick=setInterval(function(){if(--seconds<=0)advance();else refresh()},1000);
