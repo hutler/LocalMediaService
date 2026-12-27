@@ -26,6 +26,7 @@ fn local_server() {
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("clip.mp4"), b"abcdefghij").unwrap();
     fs::write(dir.join("private.txt"), b"no").unwrap();
+    fs::write(dir.join("clip.ru.srt"), b"subtitle").unwrap();
     fs::create_dir(dir.join("Видео")).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(dir.parent().unwrap(), dir.join("outside")).unwrap();
@@ -111,11 +112,15 @@ fn local_server() {
         list.contains("clip.mp4")
             && list.contains("Видео")
             && !list.contains("private.txt")
+            && !list.contains("clip.ru.srt")
             && !list.contains("outside")
     );
     for path in [
         "/file?p=..%2Fclip.mp4",
         "/file?p=private.txt",
+        "/file?p=clip.ru.srt",
+        "/entry?p=clip.ru.srt",
+        "/captions?p=clip.ru.srt&s=0",
         "/entry?p=private.txt",
         "/entry?p=..%2Fclip.mp4",
         "/entry?p=missing.mp4",

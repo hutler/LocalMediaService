@@ -30,6 +30,36 @@ pub struct Info {
     chapters: Vec<Chapter>,
 }
 impl Info {
+    pub fn add_subtitle(&mut self, path: std::path::PathBuf, label: &str) {
+        let mut track = Track {
+            id: self.subs.len(),
+            codec: path
+                .extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase(),
+            external: true,
+            source: Some((path, 0)),
+            ..Track::default()
+        };
+        // The player normalizes language aliases in titles for both audio and subtitles.
+        for word in label
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+        {
+            match word.to_lowercase().as_str() {
+                "forced" | "форсированные" | "форс" => track.forced = true,
+                _ => {
+                    if !track.title.is_empty() {
+                        track.title.push(' ');
+                    }
+                    track.title.push_str(word);
+                }
+            }
+        }
+        self.subs.push(track);
+    }
+
     pub fn add_audio(&mut self, path: &std::path::Path, label: &str, extra: Info) {
         for mut track in extra.sound {
             track.source = Some((path.to_owned(), track.id));
@@ -43,6 +73,23 @@ impl Info {
             self.sound.push(track);
         }
     }
+}
+
+#[test]
+fn external_subtitles_follow_embedded_tracks_and_hide_paths() {
+    let mut info = Info::default();
+    info.subs.push(Track::default());
+    info.add_subtitle("private/Show.ru.forced.ASS".into(), "ru.FORCED");
+    info.add_subtitle("private/Show.srt".into(), "");
+    let sub = &info.subs[1];
+    assert!(sub.external && sub.forced && !sub.bitmap);
+    assert_eq!(
+        (sub.id, sub.codec.as_str(), sub.title.as_str()),
+        (1, "ass", "ru")
+    );
+    assert_eq!(sub.source.as_ref().unwrap().1, 0);
+    assert!(!info.subs[2].forced && info.subs[2].title.is_empty());
+    assert!(!serde_json::to_string(&info).unwrap().contains("private"));
 }
 
 // Only the container's own metadata describes the movie. A later title can

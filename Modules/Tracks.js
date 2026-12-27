@@ -34,6 +34,12 @@
  }
  function bestMatch(tracks,preference){
   if(!preference)return -1;
+  if(preference.bare){
+   var matches=tracks.filter(function(track){
+    return track.external&&!track.title&&preference.forced===!!track.forced;
+   });
+   return matches.length===1?matches[0].id:-1;
+  }
   // Only infer a nameless subtitle when it is the sole track in both episodes.
   if(preference.onlyTrack){
    if(tracks.length!==1||preference.forced!==!!tracks[0].forced)return -1;
@@ -47,6 +53,7 @@
    if(preference.lang&&candidate.lang&&preference.lang!==candidate.lang)return;
    var value=(preference.lang&&preference.lang===candidate.lang?1:0)+
     (preference.title&&preference.title===candidate.title?2:0);
+   if(value&&preference.external===!!track.external)value+=0.5;
    if(value>score){best=i;score=value}
   });
   return best;
@@ -73,13 +80,16 @@
   subPreference=track?describe(track):null;
   if(track){
    subPreference.forced=!!track.forced;
-   subPreference.onlyTrack=subs.length===1&&!subPreference.title&&!subPreference.lang;
+   subPreference.external=!!track.external;
+   // A bare Movie.srt has no labels, even if the movie also has embedded tracks.
+   if(track.external&&!subPreference.title&&!subPreference.lang)subPreference.bare=true;
+   subPreference.onlyTrack=!track.external&&subs.length===1&&!subPreference.title&&!subPreference.lang;
   }
   savePreference(subtitleKey(file),subPreference);
  }
  function label(track){
-  var lang=describe(track).lang;
-  return [languages[lang]||(lang&&lang!=='und'?lang:'Дорожка '+(track.id+1)),track.title,
+  var desc=describe(track),lang=desc.lang;
+  return [languages[lang]||(lang&&lang!=='und'?lang:'Дорожка '+(track.id+1)),lang&&!desc.title?'':track.title,
    track.codec.toUpperCase(),track.external?'Внешняя':'',track.forced?'Форсированные':''].filter(Boolean).join(' · ');
  }
  function draw(){

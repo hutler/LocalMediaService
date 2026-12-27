@@ -127,7 +127,22 @@ impl Media {
             }
             cmd.args(["-threads", "2"]);
         }
-        Self::input(&mut cmd, path);
+        if matches!(kind, Kind::Caption(_))
+            && let Some(format) = crate::sidecar::subtitle_format(path)
+        {
+            cmd.args([
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                format,
+                "-f",
+                format,
+                "-i",
+            ])
+            .arg(path);
+        } else {
+            Self::input(&mut cmd, path);
+        }
         match kind {
             Kind::Preview => {
                 cmd.args([
@@ -282,7 +297,10 @@ impl Media {
         let files = tokio::task::spawn_blocking(move || crate::sidecar::find(&video))
             .await
             .unwrap_or_default();
-        for (extra, label) in files {
+        for (extra, label) in files.subtitles {
+            info.add_subtitle(extra, &label);
+        }
+        for (extra, label) in files.audio {
             if let Ok(bytes) = self.cached(&extra, Kind::Info).await {
                 info.add_audio(
                     &extra,
@@ -318,8 +336,13 @@ impl Media {
     }
     pub async fn captions(&self, path: &Path, id: usize) -> Result<Bytes, Code> {
         let info = self.info(path).await?;
-        if !info.subs.get(id).is_some_and(|s| !s.bitmap) {
-            return Err(Code::BAD_REQUEST);
+        let track = info
+            .subs
+            .get(id)
+            .filter(|s| !s.bitmap)
+            .ok_or(Code::BAD_REQUEST)?;
+        if let Some((source, index)) = &track.source {
+            return self.cached(source, Kind::Caption(*index)).await;
         }
         self.cached(path, Kind::Caption(id)).await
     }

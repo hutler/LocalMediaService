@@ -41,10 +41,25 @@ fn suffix<'a>(stem: &'a str, video: &str) -> Option<&'a str> {
     Some(tag)
 }
 
+pub fn subtitle_format(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "srt" => Some("srt"),
+        "ass" | "ssa" => Some("ass"),
+        "vtt" => Some("webvtt"),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+pub struct Files {
+    pub audio: Vec<(PathBuf, String)>,
+    pub subtitles: Vec<(PathBuf, String)>,
+}
+
 // Resolve sidecars solely from the already validated video's parent directory.
 // Only exact stems plus optional labels are accepted. Never follow links.
-pub fn find(video: &Path) -> Vec<(PathBuf, String)> {
-    let mut found = Vec::new();
+pub fn find(video: &Path) -> Files {
+    let mut found = Files::default();
     let (Some(parent), Some(stem)) = (video.parent(), video.file_stem().and_then(|s| s.to_str()))
     else {
         return found;
@@ -83,9 +98,13 @@ pub fn find(video: &Path) -> Vec<(PathBuf, String)> {
             let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if !AUDIO.contains(&ext.to_ascii_lowercase().as_str()) {
+            let tracks = if AUDIO.contains(&ext.to_ascii_lowercase().as_str()) {
+                &mut found.audio
+            } else if depth == 0 && subtitle_format(path).is_some() {
+                &mut found.subtitles
+            } else {
                 continue;
-            }
+            };
             let Some(tag) = path
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -96,13 +115,14 @@ pub fn find(video: &Path) -> Vec<(PathBuf, String)> {
             if let Ok(meta) = entry.metadata()
                 && !skip(&meta)
                 && meta.is_file()
-                && found.len() < 16
+                && tracks.len() < 16
             {
-                found.push((entry.path(), format!("{label} {tag}").trim().to_owned()));
+                tracks.push((entry.path(), format!("{label} {tag}").trim().to_owned()));
             }
         }
     }
-    found.sort_unstable();
+    found.audio.sort_unstable();
+    found.subtitles.sort_unstable();
     found
 }
 
@@ -130,18 +150,38 @@ fn matches_only_own_files_and_audio_subfolders() {
         "Show.10.ru.ac3",
         "Show.1.exe",
         "Extras/Show.1.eng.wav",
+        "Show.1.srt",
+        "Show.1.ru.forced.ASS",
+        "Show.1 [eng].vtt",
+        "Show.1_jpn.ssa",
+        "Show.10.ru.srt",
+        "Show.1.2.srt",
+        "Show.1.srt.bak",
+        "Audio/Show.1.srt",
+        "Extras/Show.1.srt",
     ] {
         fs::write(root.join(file), b"").unwrap();
     }
     #[cfg(unix)]
     std::os::unix::fs::symlink(root.join("Extras"), root.join("Sound")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("Show.10.ru.srt"), root.join("Show.1.ru.srt")).unwrap();
     let files = find(&root.join("Show.1.mkv"));
     fs::remove_dir_all(&root).unwrap();
     assert_eq!(
-        files,
+        files.audio,
         vec![
             (root.join("Audio/RUS/Show.1.mka"), "RUS".into()),
             (root.join("Show.1.ru.ac3"), "ru".into()),
         ]
     );
+    assert_eq!(files.subtitles.len(), 4);
+    for (name, label) in [
+        ("Show.1.srt", ""),
+        ("Show.1.ru.forced.ASS", "ru.forced"),
+        ("Show.1 [eng].vtt", "eng"),
+        ("Show.1_jpn.ssa", "jpn"),
+    ] {
+        assert!(files.subtitles.contains(&(root.join(name), label.into())));
+    }
 }
