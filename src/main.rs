@@ -54,16 +54,17 @@ fn ffmpeg() -> Option<PathBuf> {
         .ok()
         .and_then(|p| p.parent().map(|dir| dir.join(exe)));
     let paths = env::var_os("PATH").unwrap_or_default();
-    let mut candidates = beside
+    let candidates = beside
         .into_iter()
         .chain(read_path("ffmpeg.path"))
         .chain(env::split_paths(&paths).map(|p| p.join(exe)));
     #[cfg(target_os = "macos")]
-    let mut candidates = candidates.chain([
+    let candidates = candidates.chain([
         PathBuf::from("/opt/homebrew/bin/ffmpeg"),
         PathBuf::from("/usr/local/bin/ffmpeg"),
     ]);
-    candidates.find(|p| p.is_absolute() && p.is_file())
+    let mut search = candidates;
+    search.find(|p| p.is_absolute() && p.is_file())
 }
 
 fn error(message: &str) {

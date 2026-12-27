@@ -29,6 +29,11 @@ const EMPTY: Module = Module {
 };
 const MODULES: &[Module] = &[
     Module {
+        name: "AndroidTV",
+        routes: |r| r.route("/LocalMediaTV.apk", get(tv_apk)),
+        ..EMPTY
+    },
+    Module {
         name: "Pointer",
         js: include_str!("../Modules/Pointer.js"),
         ..EMPTY
@@ -62,6 +67,19 @@ const MODULES: &[Module] = &[
         ..EMPTY
     },
 ];
+
+async fn tv_apk() -> ([(&'static str, &'static str); 2], Bytes) {
+    (
+        [
+            ("content-type", "application/vnd.android.package-archive"),
+            (
+                "content-disposition",
+                "attachment; filename=LocalMediaTV.apk",
+            ),
+        ],
+        Bytes::from_static(include_bytes!("../android/LocalMediaTV.apk")),
+    )
+}
 
 pub fn routes(mut r: Router<Shared>) -> Router<Shared> {
     for m in MODULES {

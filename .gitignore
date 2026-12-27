@@ -16,3 +16,8 @@ target/
 legacy/
 *.pdb
 .DS_Store
+*.keystore
+*.jks
+*.p12
+*.dpapi
+*.idsig

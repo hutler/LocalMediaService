@@ -12,7 +12,7 @@ body{font:18px/1.4 "Segoe UI",Arial,sans-serif}
 body{margin:0;color:#f5f8fc;background:#0b1017 radial-gradient(ellipse at 16% -15%,#163038,transparent 58%) fixed;font:clamp(16px,1.17vw,26px)/1.4 "Segoe UI",Arial,sans-serif}
 [hidden]{display:none!important}
 button{color:inherit;font:inherit;border:0;cursor:pointer;background:none;padding:0;text-align:left;border-radius:.72em;outline:none}
-button:focus,input:focus{outline:4px solid var(--accent);outline-offset:5px}
+button:focus,input:focus,a:focus{outline:4px solid var(--accent);outline-offset:5px}
 button:focus{box-shadow:0 0 0 5px #0b1017}
 .videos button:focus{background:#203640;color:var(--accent)}
 .grid button:focus .name{color:var(--accent)}
@@ -21,6 +21,9 @@ svg{width:1.35em;height:1.35em;vertical-align:middle;fill:none;stroke:currentCol
 main{width:90%;margin:auto;padding:1.6em 0 4em}
 header,.folders button,.controls,.pill,.title{display:flex;align-items:center}
 #refresh{margin-left:auto}
+#apk{color:var(--accent);text-decoration:none;border-radius:.72em;margin-left:.7em}
+#apk:hover{background:#263442}
+@media(max-width:620px){header{flex-wrap:wrap;row-gap:1em}#heading{flex:1;min-width:50%}#apk{margin-left:auto;margin-top:.4em}}
 .pill{background:#1c2732;padding:.65em 1em;font-size:.94em;font-weight:500;white-space:nowrap}
 .pill svg{margin-right:.5em}
 h1{font-size:2em;letter-spacing:-.035em;margin:0 .6em 0 0;font-weight:650;overflow-wrap:anywhere}
@@ -83,6 +86,7 @@ main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em
 <button id="back" class="pill" hidden aria-label="На уровень выше"><svg><use href="#i-back"/></svg></button>
 <h1 id="heading">Медиатека</h1>
 <button class="pill" id="refresh"><svg><use href="#i-refresh"/></svg>Обновить</button>
+<a class="pill" id="apk" href="/LocalMediaTV.apk" download="LocalMediaTV.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Android TV · Скачать APK</a>
 </header>
 <div id="message">Открываем папку…</div>
 <section hidden><h2>Папки<span id="nf"></span></h2><div class="grid folders" id="folders"></div></section>
@@ -130,6 +134,7 @@ function list(p){
  path=p;lastCard=null;
  $('heading').textContent=p?p.split('/').pop():'Медиатека';
  $('back').hidden=!p;
+ $('apk').hidden=!!p||tvApp;
  var folders=$('folders'), videos=$('videos'), msg=$('message');
  folders.innerHTML=videos.innerHTML='';
  folders.parentNode.hidden=videos.parentNode.hidden=true;
@@ -316,8 +321,9 @@ function move(key){
  var from=document.activeElement, folders=$('folders'), videos=$('videos');
  var n=columns(), i=from.indexInGrid, grid=from.parentNode;
  if(i===undefined){
-  if(key==='ArrowLeft'&&path)focusCard($('back'));
-  if(key==='ArrowRight')focusCard($('refresh'));
+  if(key==='ArrowLeft'&&from===$('apk'))focusCard($('refresh'));
+  else if(key==='ArrowLeft'&&path)focusCard($('back'));
+  if(key==='ArrowRight'&&from!==$('apk'))focusCard(from===$('refresh')&&!$('apk').hidden?$('apk'):$('refresh'));
   if(key==='ArrowDown')focusCard(lastCard||folders.firstChild||videos.firstChild);
   return;
  }
@@ -355,7 +361,12 @@ function playerKey(key){
  else if(key==='MediaPause')v.pause();
  else if(key==='MediaFastForward'||key==='MediaRewind')skip(key==='MediaFastForward'?10:-10);
  else if(key==='Enter'){if(menu)el.click();else toggle()}
- else if(key==='ArrowUp'){if(!menu)$('fullscreen').focus()}
+ else if(key==='ArrowUp'){
+  if(!menu){
+   var available=document.querySelectorAll('.title button:not([hidden]):not(:disabled)');
+   available[available.length-1].focus();
+  }
+ }
  else if(key==='ArrowDown')$('play').focus();
  else if(key==='ArrowLeft'||key==='ArrowRight'){
   var direction=key==='ArrowLeft'?-1:1;
@@ -367,19 +378,24 @@ function playerKey(key){
  }else return false;
  return true;
 }
+var tvApp=navigator.userAgent.indexOf(' LocalMediaTV/')!==-1;
+$('fullscreen').hidden=tvApp;
+function mediaRemote(key){
+ if(!player.hidden){
+  return emit('key',key)||playerKey(key);
+ }else if(key==='Back'&&path)up();
+ else if(/^Arrow(Left|Right|Up|Down)$/.test(key))move(key);
+ else if(key==='Enter'&&(document.activeElement.tagName==='BUTTON'||document.activeElement===$('apk')))document.activeElement.click();
+ else return false;
+ return true;
+}
 document.onkeydown=function(e){
  if(e.altKey||e.ctrlKey||e.metaKey)return;
  var key=remote[e.keyCode]||e.key;
  if(key==='Escape'||key==='Backspace'||key==='BrowserBack'||key==='GoBack')key='Back';
  if(key==='Select'||key==='OK'||key==='Accept')key='Enter';
  if(e.repeat&&(key==='Enter'||key==='Back'||key==='MediaPlayPause')){e.preventDefault();return}
- if(!player.hidden){
-  if(!emit('key',key)&&!playerKey(key))return;
- }else if(key==='Back'&&path)up();
- else if(/^Arrow(Left|Right|Up|Down)$/.test(key))move(key);
- else if(key==='Enter'&&document.activeElement.tagName==='BUTTON')document.activeElement.click();
- else return;
- e.preventDefault();
+ if(mediaRemote(key))e.preventDefault();
 };
 /* extension scripts */
 history.replaceState({dir:''},'','#');

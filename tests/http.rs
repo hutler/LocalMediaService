@@ -37,7 +37,7 @@ fn local_server() {
         .spawn()
         .unwrap();
     let _fixture = Fixture(proc, dir);
-    let get = |url: &str, headers: &str| {
+    let raw = |url: &str, headers: &str| {
         let mut sock = (0..100)
             .find_map(|_| {
                 thread::sleep(Duration::from_millis(20));
@@ -50,15 +50,28 @@ fn local_server() {
             "GET {url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n{headers}\r\n"
         )
         .unwrap();
-        let mut s = String::new();
-        sock.read_to_string(&mut s).unwrap();
+        let mut s = Vec::new();
+        sock.read_to_end(&mut s).unwrap();
         s
     };
+    let get = |url: &str, headers: &str| String::from_utf8(raw(url, headers)).unwrap();
     let html = get("/", "");
     assert!(
         html.contains("Медиатека")
             && html.contains("trackMenu")
+            && html.contains("mediaRemote")
+            && html.contains("href=\"/LocalMediaTV.apk\"")
             && !html.contains("/* extension scripts */")
+    );
+    let apk = raw("/LocalMediaTV.apk", "");
+    let split = apk.windows(4).position(|s| s == b"\r\n\r\n").unwrap();
+    let header = std::str::from_utf8(&apk[..split]).unwrap().to_lowercase();
+    assert!(header.starts_with("http/1.1 200"));
+    assert!(header.contains("content-type: application/vnd.android.package-archive"));
+    assert!(header.contains("content-disposition: attachment"));
+    assert_eq!(
+        &apk[split + 4..],
+        include_bytes!("../android/LocalMediaTV.apk")
     );
     let list = get("/list", "");
     assert!(
