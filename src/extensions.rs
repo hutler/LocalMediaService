@@ -1,0 +1,113 @@
+// Static registry. A module can register routes, expose catalog options, prepare
+// each transcode and include client hooks without a runtime plugin loader.
+use crate::{Params, Shared, media::Plan, monitor};
+use axum::{
+    Router,
+    body::Bytes,
+    extract::{Query, State},
+    http::StatusCode as Code,
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+use std::net::IpAddr;
+
+struct Module {
+    name: &'static str,
+    js: &'static str,
+    css: &'static str,
+    routes: fn(Router<Shared>) -> Router<Shared>,
+    options: fn(&Shared) -> Value,
+    prepare: fn(&Shared, &Params, IpAddr, &mut Plan),
+}
+const EMPTY: Module = Module {
+    name: "",
+    js: "",
+    css: "",
+    routes: |r| r,
+    options: |_| Value::Null,
+    prepare: |_, _, _, _| {},
+};
+const MODULES: &[Module] = &[
+    Module {
+        name: "Pointer",
+        js: include_str!("../Modules/Pointer.js"),
+        ..EMPTY
+    },
+    Module {
+        name: "Tracks",
+        js: include_str!("../Modules/Tracks.js"),
+        css: include_str!("../Modules/Tracks.css"),
+        routes: |r| r.route("/captions", get(captions)),
+        prepare: |_, q, _, p| {
+            p.audio = q.audio;
+            p.overlay = q.overlay
+        },
+        ..EMPTY
+    },
+    Module {
+        name: "MonitorModule",
+        js: include_str!("../Modules/MonitorModule.js"),
+        routes: |r| {
+            r.route("/monitor", get(monitor::stats))
+                .route("/pulse", post(monitor::pulse))
+        },
+        options: |app| json!(app.monitor.config()),
+        prepare: |app, q, ip, p| {
+            let h = app.monitor.config().height;
+            if h != 0 {
+                p.height = h
+            }
+            p.watch = app.monitor.watch(ip, &q.sid, p.start)
+        },
+        ..EMPTY
+    },
+];
+
+pub fn routes(mut r: Router<Shared>) -> Router<Shared> {
+    for m in MODULES {
+        r = (m.routes)(r)
+    }
+    r
+}
+pub fn options(app: &Shared) -> Value {
+    Value::Object(
+        MODULES
+            .iter()
+            .map(|m| (m.name.into(), (m.options)(app)))
+            .collect(),
+    )
+}
+pub fn html() -> Bytes {
+    let css = MODULES.iter().map(|m| m.css).collect::<Vec<_>>().join("\n");
+    let js = MODULES.iter().map(|m| m.js).collect::<Vec<_>>().join("\n");
+    include_str!("../index.html")
+        .replace("/* extension styles */", &css)
+        .replace("/* extension scripts */", &js)
+        .into()
+}
+pub fn prepare(app: &Shared, q: &Params, ip: IpAddr) -> Plan {
+    let mut plan = Plan {
+        start: q.t,
+        height: 1080,
+        audio: None,
+        overlay: None,
+        watch: None,
+    };
+    for m in MODULES {
+        (m.prepare)(app, q, ip, &mut plan)
+    }
+    plan
+}
+
+async fn captions(
+    State(app): State<Shared>,
+    Query(q): Query<Params>,
+) -> Result<([(&'static str, &'static str); 1], Bytes), Code> {
+    let file = crate::catalog::resolve(&app.root, &q.p, false)?;
+    Ok((
+        [("content-type", "text/vtt; charset=utf-8")],
+        app.media
+            .captions(&file, q.s.ok_or(Code::BAD_REQUEST)?)
+            .await?,
+    ))
+}

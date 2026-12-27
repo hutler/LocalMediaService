@@ -1,0 +1,81 @@
+use std::{
+    fs,
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    path::PathBuf,
+    process::{Child, Command},
+    thread,
+    time::Duration,
+};
+struct Fixture(Child, PathBuf);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+        let _ = fs::remove_dir_all(&self.1);
+    }
+}
+#[test]
+fn local_server() {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let dir = std::env::temp_dir().join(format!("local-media-test-{}-{port}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("clip.mp4"), b"abcdefghij").unwrap();
+    fs::write(dir.join("private.txt"), b"no").unwrap();
+    fs::create_dir(dir.join("Видео")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.parent().unwrap(), dir.join("outside")).unwrap();
+    let proc = Command::new(env!("CARGO_BIN_EXE_LocalMediaService"))
+        .arg("--local")
+        .arg(&dir)
+        .arg(port.to_string())
+        .env("LOCAL_MEDIA_SETTINGS", &dir)
+        .spawn()
+        .unwrap();
+    let _fixture = Fixture(proc, dir);
+    let get = |url: &str, headers: &str| {
+        let mut sock = (0..100)
+            .find_map(|_| {
+                thread::sleep(Duration::from_millis(20));
+                TcpStream::connect(("127.0.0.1", port)).ok()
+            })
+            .expect("server start");
+        sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(
+            sock,
+            "GET {url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n{headers}\r\n"
+        )
+        .unwrap();
+        let mut s = String::new();
+        sock.read_to_string(&mut s).unwrap();
+        s
+    };
+    let html = get("/", "");
+    assert!(
+        html.contains("Медиатека")
+            && html.contains("trackMenu")
+            && !html.contains("/* extension scripts */")
+    );
+    let list = get("/list", "");
+    assert!(
+        list.contains("clip.mp4")
+            && list.contains("Видео")
+            && !list.contains("private.txt")
+            && !list.contains("outside")
+    );
+    for path in [
+        "/file?p=..%2Fclip.mp4",
+        "/file?p=private.txt",
+        "/list?p=outside",
+        "/list?p=..",
+    ] {
+        assert!(get(path, "").starts_with("HTTP/1.1 404"));
+    }
+    let partial = get("/file?p=clip.mp4", "Range: bytes=3-5\r\n");
+    assert!(partial.starts_with("HTTP/1.1 206") && partial.ends_with("def"));
+    assert!(get("/file?p=clip.mp4", "Range: bytes=11-\r\n").starts_with("HTTP/1.1 416"));
+}

@@ -1,0 +1,424 @@
+use crate::{
+    monitor::Watch,
+    tracks::{self, Info},
+};
+use axum::{
+    body::{Body, Bytes},
+    http::{StatusCode as Code, header::CONTENT_TYPE},
+    response::Response,
+};
+use std::{
+    collections::VecDeque,
+    io,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Mutex,
+    time::{Duration, SystemTime},
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    process::Command,
+    sync::{Semaphore, mpsc},
+    time::timeout,
+};
+use tokio_stream::wrappers::ReceiverStream;
+
+const LIMIT: usize = 32 * 1024 * 1024;
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Preview,
+    Info,
+    Caption(usize),
+}
+struct Item {
+    path: PathBuf,
+    changed: SystemTime,
+    kind: Kind,
+    bytes: Bytes,
+}
+#[derive(Default)]
+struct Cache {
+    items: VecDeque<Item>,
+    size: usize,
+}
+impl Cache {
+    fn add(&mut self, item: Item) {
+        let cost = item.bytes.len() + 512;
+        if cost > LIMIT {
+            return;
+        }
+        while self.size + cost > LIMIT {
+            if let Some(old) = self.items.pop_front() {
+                self.size -= old.bytes.len() + 512
+            }
+        }
+        self.size += cost;
+        self.items.push_back(item);
+    }
+}
+
+pub struct Media {
+    ffmpeg: Option<PathBuf>,
+    cache: Mutex<Cache>,
+    previews: Semaphore,
+    probes: Semaphore,
+    streams: std::sync::Arc<Semaphore>,
+}
+
+impl Media {
+    pub fn new(ffmpeg: Option<PathBuf>) -> Self {
+        Self {
+            ffmpeg,
+            cache: Mutex::default(),
+            previews: Semaphore::new(2),
+            probes: Semaphore::new(2),
+            streams: std::sync::Arc::new(Semaphore::new(2)),
+        }
+    }
+    pub fn available(&self) -> bool {
+        self.ffmpeg.is_some()
+    }
+    fn command(&self) -> Result<Command, Code> {
+        let mut cmd = Command::new(self.ffmpeg.as_ref().ok_or(Code::SERVICE_UNAVAILABLE)?);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        cmd.args(["-nostdin", "-hide_banner", "-nostats"]);
+        Ok(cmd)
+    }
+    fn input(cmd: &mut Command, path: &Path) {
+        cmd.args([
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "mov,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegvideo,ogg,m4v,mp4,m4a,3gp,3g2,mj2",
+            "-i",
+        ])
+        .arg(path);
+    }
+
+    async fn capture(&self, path: &Path, kind: Kind, seek: &str) -> Result<Bytes, Code> {
+        let mut cmd = self.command()?;
+        if kind != Kind::Info {
+            cmd.args(["-loglevel", "error"]).stderr(Stdio::null());
+        }
+        if kind == Kind::Preview {
+            cmd.args(["-ss", seek, "-threads", "2"]);
+        }
+        Self::input(&mut cmd, path);
+        match kind {
+            Kind::Preview => {
+                cmd.args([
+                    "-map",
+                    "0:V:0",
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale=400:226:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                    "-q:v",
+                    "4",
+                    "-c:v",
+                    "mjpeg",
+                    "-f",
+                    "image2pipe",
+                    "pipe:1",
+                ]);
+            }
+            Kind::Caption(i) => {
+                cmd.args([
+                    "-map",
+                    &format!("0:s:{i}"),
+                    "-c:s",
+                    "webvtt",
+                    "-f",
+                    "webvtt",
+                    "pipe:1",
+                ]);
+            }
+            Kind::Info => {
+                cmd.stdout(Stdio::null());
+            }
+        }
+        let mut child = cmd.spawn().map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+        let mut data = Vec::new();
+        const MAX: u64 = 4 * 1024 * 1024;
+        let result = if kind == Kind::Info {
+            child
+                .stderr
+                .take()
+                .unwrap()
+                .take(MAX + 1)
+                .read_to_end(&mut data)
+                .await
+        } else {
+            child
+                .stdout
+                .take()
+                .unwrap()
+                .take(MAX + 1)
+                .read_to_end(&mut data)
+                .await
+        };
+        if result.map_err(|_| Code::BAD_GATEWAY)? as u64 > MAX {
+            return Err(Code::PAYLOAD_TOO_LARGE);
+        }
+        let status = child.wait().await.map_err(|_| Code::BAD_GATEWAY)?;
+        // ffmpeg -i intentionally has no output file and exits nonzero.
+        if kind != Kind::Info && !status.success() {
+            return Err(Code::UNPROCESSABLE_ENTITY);
+        }
+        Ok(data.into())
+    }
+
+    async fn cached(&self, path: &Path, kind: Kind) -> Result<Bytes, Code> {
+        let changed = path
+            .metadata()
+            .and_then(|m| m.modified())
+            .map_err(|_| Code::NOT_FOUND)?;
+        let lookup = || {
+            self.cache
+                .lock()
+                .unwrap()
+                .items
+                .iter()
+                .rev()
+                .find(|i| i.kind == kind && i.changed == changed && i.path == path)
+                .map(|i| i.bytes.clone())
+        };
+        if let Some(b) = lookup() {
+            return Ok(b);
+        }
+        let sem = if kind == Kind::Preview {
+            &self.previews
+        } else {
+            &self.probes
+        };
+        let _slot = sem.acquire().await.map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+        if let Some(b) = lookup() {
+            return Ok(b);
+        }
+        let seconds = if matches!(kind, Kind::Caption(_)) {
+            90
+        } else {
+            12
+        };
+        let data = timeout(Duration::from_secs(seconds), async {
+            let b = self.capture(path, kind, "3").await?;
+            if kind == Kind::Preview && b.is_empty() {
+                self.capture(path, kind, "0").await
+            } else {
+                Ok(b)
+            }
+        })
+        .await
+        .map_err(|_| Code::GATEWAY_TIMEOUT)??;
+        if data.is_empty() {
+            return Err(Code::NOT_FOUND);
+        }
+        self.cache.lock().unwrap().add(Item {
+            path: path.to_owned(),
+            kind,
+            changed,
+            bytes: data.clone(),
+        });
+        Ok(data)
+    }
+    pub async fn info(&self, path: &Path) -> Result<Info, Code> {
+        let log = self.cached(path, Kind::Info).await?;
+        Ok(tracks::inspect(&String::from_utf8_lossy(&log)))
+    }
+    pub async fn thumb(&self, path: &Path) -> Result<Bytes, Code> {
+        self.cached(path, Kind::Preview).await
+    }
+    pub async fn captions(&self, path: &Path, id: usize) -> Result<Bytes, Code> {
+        let info = self.info(path).await?;
+        if !info.subs.get(id).is_some_and(|s| !s.bitmap) {
+            return Err(Code::BAD_REQUEST);
+        }
+        self.cached(path, Kind::Caption(id)).await
+    }
+
+    pub async fn stream(&self, path: &Path, plan: Plan) -> Result<Response, Code> {
+        let permit = timeout(
+            Duration::from_millis(1500),
+            self.streams.clone().acquire_owned(),
+        )
+        .await
+        .map_err(|_| Code::TOO_MANY_REQUESTS)?
+        .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+        for mode in encoders(plan.overlay.is_some()) {
+            let mut cmd = self.command()?;
+            plan.configure(&mut cmd, path, mode);
+            let mut child = cmd.spawn().map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+            let mut out = child.stdout.take().unwrap();
+            let mut log = BufReader::new(child.stderr.take().unwrap()).lines();
+            let meter = plan.watch.as_ref().map(|w| w.meter.clone());
+            let drain = tokio::spawn(async move {
+                while let Ok(Some(line)) = log.next_line().await {
+                    if let Some(m) = &meter {
+                        m.lock().unwrap().update(&line)
+                    }
+                }
+            });
+            let mut buf = vec![0; 65536];
+            let read = timeout(Duration::from_secs(25), out.read(&mut buf)).await;
+            let Ok(Ok(n)) = read else { continue };
+            if n == 0 {
+                let _ = child.wait().await;
+                let _ = drain.await;
+                continue;
+            }
+            // First MP4 bytes commit us to this encoder. Disconnects drop the child
+            // and its slot, even while the viewer is paused and the pipe is idle.
+            if let Some(w) = &plan.watch {
+                w.meter.lock().unwrap().encoder = mode.to_string()
+            }
+            let (tx, rx) = mpsc::channel::<io::Result<Bytes>>(3);
+            tokio::spawn(async move {
+                let _permit = permit;
+                let send = async {
+                    let mut count = n;
+                    loop {
+                        if tx
+                            .send(Ok(Bytes::copy_from_slice(&buf[..count])))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                        if let Some(w) = &plan.watch {
+                            w.pace().await
+                        }
+                        match out.read(&mut buf).await {
+                            Ok(0) => {
+                                if !child.wait().await.is_ok_and(|s| s.success()) {
+                                    let _ = tx.send(Err(io::Error::other("FFmpeg stopped"))).await;
+                                }
+                                break;
+                            }
+                            Ok(n) => count = n,
+                            Err(e) => {
+                                let _ = tx.send(Err(e)).await;
+                                break;
+                            }
+                        }
+                    }
+                };
+                tokio::select! { _=tx.closed()=>{}, _=send=>{} }
+                drain.abort();
+            });
+            return Ok(Response::builder()
+                .header(CONTENT_TYPE, "video/mp4")
+                .header("X-Encoder", mode)
+                .header("X-Max-Height", plan.height)
+                .body(Body::from_stream(ReceiverStream::new(rx)))
+                .unwrap());
+        }
+        Err(Code::UNPROCESSABLE_ENTITY)
+    }
+}
+
+fn encoders(overlay: bool) -> Vec<&'static str> {
+    if cfg!(target_os = "macos") {
+        vec!["videotoolbox", "cpu"]
+    } else if overlay {
+        vec!["nvenc", "cpu"]
+    } else {
+        vec!["cuda", "nvenc", "cpu"]
+    }
+}
+pub struct Plan {
+    pub start: f64,
+    pub height: u32,
+    pub audio: Option<usize>,
+    pub overlay: Option<usize>,
+    pub watch: Option<Watch>,
+}
+impl Plan {
+    fn configure(&self, cmd: &mut Command, path: &Path, mode: &str) {
+        let (width, rate, peak) = match self.height {
+            720 => (1280, 3, 5),
+            2160 => (3840, 18, 30),
+            _ => (1920, 6, 10),
+        };
+        let dims = format!(
+            "w='min(iw,{width})':h='min(ih,{})':force_original_aspect_ratio=decrease:force_divisible_by=2",
+            self.height
+        );
+        cmd.args([
+            "-loglevel",
+            "error",
+            "-progress",
+            "pipe:2",
+            "-stats_period",
+            "0.25",
+            "-ss",
+            &format!("{:.3}", self.start),
+        ]);
+        let filter = if mode == "cuda" {
+            cmd.args(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+            format!("scale_cuda={dims}:format=yuv420p")
+        } else {
+            format!("scale={dims},format=yuv420p")
+        };
+        Media::input(cmd, path);
+        if let Some(s) = self.overlay {
+            cmd.args([
+                "-filter_complex",
+                &format!("[0:V:0][0:s:{s}]overlay=eof_action=pass,{filter}[out]"),
+                "-map",
+                "[out]",
+            ]);
+        } else {
+            cmd.args(["-map", "0:V:0", "-vf", &filter]);
+        }
+        cmd.args([
+            "-map",
+            &self
+                .audio
+                .map_or("0:a:0?".to_string(), |i| format!("0:a:{i}")),
+            "-map_metadata",
+            "-1",
+        ]);
+        match mode {
+            "cpu" => cmd.args([
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-threads", "4",
+            ]),
+            "videotoolbox" => cmd.args(["-c:v", "h264_videotoolbox", "-b:v", &format!("{rate}M")]),
+            _ => cmd.args([
+                "-c:v",
+                "h264_nvenc",
+                "-preset",
+                "p4",
+                "-cq",
+                "21",
+                "-b:v",
+                &format!("{rate}M"),
+            ]),
+        };
+        cmd.args([
+            "-maxrate",
+            &format!("{peak}M"),
+            "-bufsize",
+            &format!("{}M", peak * 2),
+            "-g",
+            "48",
+            "-c:a",
+            "aac",
+            "-ac",
+            "2",
+            "-b:a",
+            "160k",
+            "-movflags",
+            "+frag_keyframe+empty_moov+default_base_moof",
+            "-frag_duration",
+            "1000000",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ]);
+    }
+}
