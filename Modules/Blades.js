@@ -8,6 +8,35 @@
  settings.setAttribute('aria-labelledby','bladeTitle');
  settings.innerHTML='<h2 id="bladeTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>Настройки</h2>';
  var body=element('div','bladeOptions',settings);
+ var qualityKey=key+'.quality',height=null;
+ var quality=element('div','bladeQuality',body);quality.hidden=true;
+ var qualityTitle=element('h3','',quality);
+ qualityTitle.id='bladeQualityTitle';qualityTitle.textContent='Качество видео по умолчанию';
+ var presets=element('div','',quality);
+ presets.setAttribute('role','group');presets.setAttribute('aria-labelledby',qualityTitle.id);
+ function qualityOptions(options){
+  var saved;
+  try{saved=localStorage.getItem(qualityKey)}catch(e){}
+  function select(h){
+   height=h;
+   options.heights.forEach(function(value,i){
+    presets.children[i].setAttribute('aria-pressed',String(value===h));
+   });
+  }
+  options.heights.forEach(function(h,i){
+   if(saved===String(h))height=h;
+   var b=element('button','',presets);b.textContent=options.labels[i];
+   b.onclick=function(){
+    select(h);
+    try{
+     if(h===null)localStorage.removeItem(qualityKey);
+     else localStorage.setItem(qualityKey,String(h));
+    }catch(e){}
+   };
+  });
+  select(height);
+ }
+ function selectedQuality(){return !quality.hidden&&presets.querySelector('[aria-pressed=true]')}
  element('h3','',body).textContent='Цветовая тема';
  var themes=element('div','',body);
  var exit=element('button','bladeExit',body);
@@ -40,7 +69,7 @@
  }
  function enter(){
   if(active===settingsIndex){
-   (themes.querySelector('[aria-pressed=true]')||exit).focus();return;
+   (selectedQuality()||themes.querySelector('[aria-pressed=true]')||exit).focus();return;
   }
   if(active===1&&mobile()){showTree();return}
   var folder=active===1&&(dirs[path]||$('folders').querySelector('.folder'));
@@ -69,17 +98,31 @@
   fill();
  }
  function settingsKey(k,el){
-  var items=Array.prototype.slice.call(settings.querySelectorAll('button'));
-  var i=items.indexOf(el),last=items.length-1;
   if(k==='Back'){tabs[settingsIndex].focus();return true}
-  if(k==='Enter'&&i>=0){el.click();return true}
+  if(k==='Enter'&&settings.contains(el)){el.click();return true}
   if(!/^Arrow/.test(k)&&k!=='Tab')return false;
+  if(presets.contains(el)){
+   var next=k==='ArrowLeft'?el.previousElementSibling:el.nextElementSibling;
+   if(k==='ArrowUp'||k==='ArrowDown'){
+    var up=k==='ArrowUp';
+    next=up?tabs[settingsIndex]:themes.querySelector('[aria-pressed=true]');
+    if(presets.firstChild.offsetTop!==presets.lastChild.offsetTop){
+     var index=Array.prototype.indexOf.call(presets.children,el);
+     if(up&&index>=2)next=presets.children[index===2?0:1];
+     if(!up&&index<2)next=presets.children[index===0?2:4];
+    }
+   }
+   (next||tabs[settingsIndex]).focus();return true;
+  }
+  var items=Array.prototype.slice.call(themes.querySelectorAll('button'));
+  var last=items.length;items.push(exit);
+  var i=items.indexOf(el);
   if(i<0){enter();return true}
   var cols=parseInt(getComputedStyle(settings).getPropertyValue('--theme-columns'),10)||2;
   if(k==='ArrowUp')i=i===last?last-1:i-cols;
   else if(k==='ArrowDown')i=i===last?-1:Math.min(i+cols,last);
   else i+=k==='ArrowLeft'?-1:1;
-  (items[i]||tabs[settingsIndex]).focus();
+  (items[i]||(i<0&&selectedQuality())||tabs[settingsIndex]).focus();
   return true;
  }
  [['videos','Все видео'],['folders','Папки'],['resume','Продолжить'],['settings','Настройки']].forEach(function(section,i){
@@ -95,6 +138,13 @@
   guide.classList.toggle('visible',enabled&&tabs.indexOf(e.target)>=0);
  });
  modules.push({
+  qualityOptions:qualityOptions,
+  catalog:function(){
+   var focused=presets.contains(document.activeElement);
+   quality.hidden=!ff||!presets.childElementCount;
+   if(quality.hidden&&focused)enter();
+  },
+  defaultQuality:function(preset){if(enabled&&!quality.hidden)preset.height=height},
   appearance:function(options){
    if(!toggle){
     toggle=element('button','',options.container);

@@ -21,10 +21,14 @@
 #bladeSettings{--theme-columns:2;position:absolute;inset:0;display:flex;flex-direction:column}
 #bladeTitle{margin:0;display:flex;align-items:center;gap:.55em;font-size:1.75em;min-height:3.25em;padding:0 var(--pad);background:linear-gradient(#fff2,transparent);border-bottom:2px solid var(--blade-color)}
 #bladeTitle svg{width:1.15em;color:var(--blade-light)}
-.bladeOptions{overflow:auto;scroll-padding:1em;padding:1.4em var(--pad);width:min(100%,54em);margin:auto}
-.bladeOptions h3{margin:0 0 .9em;font-size:1.2em}
-#bladeSettings .themes{grid-template-columns:repeat(var(--theme-columns),minmax(0,1fr));gap:.8em 1.15em}
-#bladeSettings .themes button,#bladeSettings .bladeExit{border:1px solid #fff3;background:linear-gradient(#ffffff15,#ffffff05),#10091c66;box-shadow:inset 0 1px #ffffff18,0 3px 6px #0002;min-height:3.6em;font-size:1em;font-weight:600;gap:.8em;padding:.6em 1em}
+.bladeOptions{overflow:auto;scroll-padding:1em;padding:1em var(--pad);width:min(100%,54em);margin:auto}
+.bladeOptions h3{margin:0 0 .65em;font-size:1.2em}
+.bladeQuality{margin-bottom:1.3em}
+.bladeQuality>div{display:grid;grid-template-columns:1.55fr repeat(4,1fr);gap:.6em}
+#bladeSettings .themes{grid-template-columns:repeat(var(--theme-columns),minmax(0,1fr));gap:.65em 1.15em}
+#bladeSettings button{border:1px solid #fff3;background:linear-gradient(#ffffff15,#ffffff05),#10091c66;box-shadow:inset 0 1px #ffffff18,0 3px 6px #0002;min-height:3.3em;font-size:1em;font-weight:600;gap:.8em;padding:.5em 1em}
+#bladeSettings .bladeQuality button{padding:.45em .2em;text-align:center;min-height:2.9em}
+#bladeSettings .bladeQuality button[aria-pressed=true]{background:linear-gradient(var(--blade-light),var(--blade-color));color:var(--blade-base);border-color:#fff9}
 #bladeSettings .themes i{width:2em;height:2em;box-shadow:inset 0 2px 3px #fff8,inset 0 -3px 4px #0004,0 2px 5px #0005}
 #bladeSettings .themes button[aria-pressed=true]{background:linear-gradient(#ffffff20,transparent),var(--blade-glow);border-color:var(--blade-light)}
 #bladeSettings .themes button[aria-pressed=true]:after{content:"✓";margin-left:auto;background:var(--blade-light);color:var(--blade-base);border-radius:50%;width:1.45em;text-align:center;flex:none}
@@ -32,7 +36,8 @@
 #bladeSettings .bladeExit{margin-top:1.45em;display:flex;align-items:center;min-height:3em;font-size:.95em}
 .bladeHelp{padding:1em;display:flex;justify-content:center;gap:2em;font-size:.9em;border-top:1px solid #fff3;background:#0002}
 .bladeHelp kbd{margin-right:.4em}
-@media(max-height:760px){.bladeOptions{padding-block:1em}.bladeOptions h3{margin-bottom:.6em}#bladeSettings .themes button{min-height:3em;padding-block:.4em}#bladeSettings .bladeExit{margin-top:1em}#bladeTitle{min-height:2.6em}}
+@media(max-height:760px){.bladeOptions{padding-block:.75em}.bladeOptions h3{margin-bottom:.45em}.bladeQuality{margin-bottom:.85em}#bladeSettings .themes button{min-height:2.9em;padding-block:.3em}#bladeSettings .bladeExit{margin-top:1em}#bladeTitle{min-height:2.6em}.bladeHelp{padding:.75em}}
+@media(max-width:980px){.bladeQuality>div{grid-template-columns:repeat(6,1fr)}.bladeQuality button{grid-column:span 2}.bladeQuality button:nth-child(-n+2){grid-column:span 3}#bladeSettings .bladeQuality button{font-size:.9em}}
 @media(max-width:680px){#bladeSettings{--theme-columns:1}.bladeOptions{padding:1em}.bladeHelp{font-size:.8em;gap:.65em;flex-wrap:wrap}#bladeTitle{font-size:1.35em}#bladeSettings .bladeExit{width:100%;padding:.55em}#bladeSettings .themes button{min-height:3em;padding:.45em .7em}}
 @media(max-width:720px),(max-height:450px){.blades .bladeGuide.visible{display:none}}
 #library.blades .bladeTab{--shine:90deg;display:flex;align-items:center;justify-content:center;position:relative;flex:none;width:var(--rail);background:linear-gradient(var(--shine),#fff9,transparent 24%,#ffffff20 60%,#0002),linear-gradient(var(--shine),var(--blade-edge),var(--blade-light) 27%,var(--blade-color) 75%,var(--blade-edge));color:#101c23;border-radius:100% .35em .35em 100% / 50% .4em .4em 50%;border:1px solid #fffa;box-shadow:0 5px 14px #0006;overflow:hidden}

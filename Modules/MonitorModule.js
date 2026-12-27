@@ -4,9 +4,16 @@
  var mime='video/mp4; codecs="avc1.640028,mp4a.40.2"';
  // The picker edits a draft. Commit only on playback, and carry the choice
  // through seeks, track changes and automatic episode advances.
- var heights=[null,0,720,1080,2160],override=null;
+ var heights=[null,0,720,1080,2160],override;
  var quality=$('quality');
  function label(h){return h===2160?'До 4K':h?'До '+h+'p':'Авто'}
+ var labels=heights.map(function(h){return h===null?'Как на сервере':label(h)});
+ emit('qualityOptions',{heights:heights,labels:labels});
+ function defaultChoice(){
+  var preset={height:null};
+  emit('defaultQuality',preset);
+  return Math.max(0,heights.indexOf(preset.height));
+ }
  function release(){
   if(!job)return;
   var old=job;job=null;
@@ -84,12 +91,13 @@
   catalog:function(config){profile=config.MonitorModule||{}},
   details:function(){
    quality.hidden=!ff;
-   if(ff)configureSetting(quality,'Качество видео','Для этого просмотра и следующих серий',
-    heights.map(function(h){return h===null?'Как на сервере':label(h)}));
+   if(ff)configureSetting(quality,'Качество видео','Для этого просмотра и следующих серий',labels,defaultChoice());
   },
   startOptions:function(){override=ff?heights[quality.choice]:null},
-  endSession:function(){override=null},
+  endSession:function(){override=undefined},
   open:function(){
+   // History can reopen a movie without going through the details picker.
+   if(override===undefined)override=ff?heights[defaultChoice()]:null;
    source='';stalls=0;nativeOnly=false;sid=id();timerId=setInterval(function(){report(false)},1000);
   },
   prepare:function(opts){
