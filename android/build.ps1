@@ -18,7 +18,7 @@ try {
     $bin = "$env:JAVA_HOME/bin"
     Invoke-BuildTool "$Tools/aapt2.exe" @('compile','--dir',"$PSScriptRoot/res",'-o',"$work/res.zip")
     Invoke-BuildTool "$Tools/aapt2.exe" @('link','-I',$Platform,'--manifest',"$PSScriptRoot/AndroidManifest.xml",'-o',"$work/app.apk","$work/res.zip")
-    Invoke-BuildTool "$bin/javac.exe" @('--release','8','-encoding','UTF-8','-classpath',$Platform,'-d',"$work/classes","$PSScriptRoot/Address.java","$PSScriptRoot/TV.java")
+    Invoke-BuildTool "$bin/javac.exe" @('--release','8','-encoding','UTF-8','-classpath',$Platform,'-d',"$work/classes","$PSScriptRoot/Address.java","$PSScriptRoot/Discovery.java","$PSScriptRoot/TV.java")
     Invoke-BuildTool "$bin/jar.exe" @('cf',"$work/code.jar",'-C',"$work/classes",'.')
     Invoke-BuildTool "$bin/java.exe" @('-cp',"$Tools/lib/d8.jar",'com.android.tools.r8.D8','--release','--min-api','24','--lib',$Platform,'--output',$work,"$work/code.jar")
     Invoke-BuildTool "$bin/jar.exe" @('uf',"$work/app.apk",'-C',$work,'classes.dex')

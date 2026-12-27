@@ -169,6 +169,7 @@ impl Server {
                 let _ = axum::serve(listener, service).await;
             });
         }
+        crate::discovery::listen(&rt, lan, port);
         Ok(Self {
             url: format!("http://{}:{port}", lan.ip),
             monitor,

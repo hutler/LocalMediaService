@@ -72,10 +72,42 @@ pub fn resolve(root: &Path, rel: &str, folder: bool) -> Result<PathBuf, Code> {
 }
 
 #[derive(Serialize)]
-struct Entry {
+pub struct Entry {
     name: String,
     size: Option<u64>,
     stamp: String,
+}
+
+fn stamp(meta: &fs::Metadata) -> Option<String> {
+    Some(
+        meta.modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            .to_string(),
+    )
+}
+
+// Check a single saved video without enumerating its directory or starting FFmpeg.
+pub async fn entry(
+    State(app): State<Shared>,
+    Query(q): Query<Params>,
+) -> Result<Json<Entry>, Code> {
+    let path = resolve(&app.root, &q.p, false)?;
+    let meta = fs::symlink_metadata(&path).map_err(|_| Code::NOT_FOUND)?;
+    if skip(&meta) || !meta.is_file() {
+        return Err(Code::NOT_FOUND);
+    }
+    Ok(Json(Entry {
+        name: path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(Code::NOT_FOUND)?
+            .into(),
+        size: Some(meta.len()),
+        stamp: stamp(&meta).ok_or(Code::NOT_FOUND)?,
+    }))
 }
 
 pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<Value>, Code> {
@@ -94,13 +126,7 @@ pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<
                 {
                     return None;
                 }
-                let stamp = meta
-                    .modified()
-                    .ok()?
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-                    .to_string();
+                let stamp = stamp(&meta)?;
                 Some(Entry {
                     name,
                     size: meta.is_file().then_some(meta.len()),

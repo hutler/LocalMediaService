@@ -458,11 +458,15 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
         1
     })
 }
-pub fn run() {
+pub fn run(launch: bool) {
+    let mut app = Desktop::new();
+    if launch && app.folder.is_some() {
+        app.toggle();
+    }
     unsafe {
         WINDOW.with(|cell| {
             cell.replace(Some(Window {
-                app: Desktop::new(),
+                app,
                 expanded: false,
                 icon: null_mut(),
                 font: null_mut(),

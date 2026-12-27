@@ -21,13 +21,13 @@ public final class TV extends Activity {
     private String address;
     private WebView browser;
     private boolean ready;
+    private Thread search;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getPreferences(MODE_PRIVATE);
         address = prefs.getString("address", "");
-        if (Address.origin(address) == null) form("");
-        else connect(Address.origin(address));
+        discover(true, "");
     }
 
     private int dp(int value) {
@@ -41,6 +41,68 @@ public final class TV extends Activity {
         box.setStroke(dp(2), focused ? MINT : Color.TRANSPARENT);
         view.setBackground(box);
         view.setPadding(dp(16), dp(12), dp(16), dp(12));
+    }
+
+    private Button option(LinearLayout list, String title, Runnable action) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setAllCaps(false);
+        button.setTextSize(18);
+        button.setTextColor(MINT);
+        style(button, false);
+        button.setOnFocusChangeListener(this::style);
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(380), dp(54));
+        params.topMargin = dp(10);
+        list.addView(button, params);
+        return button;
+    }
+
+    private void discover(boolean auto, String error) {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (search != null) search.interrupt();
+        ScrollView screen = new ScrollView(this);
+        screen.setFillViewport(true);
+        screen.setBackgroundColor(DARK);
+        LinearLayout list = new LinearLayout(this);
+        list.setPadding(0, dp(28), 0, dp(28));
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setGravity(Gravity.CENTER);
+        screen.addView(list);
+        TextView hint = new TextView(this);
+        hint.setText("Ищем медиасервер в домашней сети…");
+        hint.setTextSize(20);
+        hint.setTextColor(Color.WHITE);
+        hint.setPadding(0, 0, 0, dp(12));
+        list.addView(hint);
+        setContentView(screen);
+        releaseBrowser();
+        search = new Thread(() -> {
+            Thread worker = Thread.currentThread();
+            java.util.List<String> servers = Discovery.find();
+            runOnUiThread(() -> {
+                if (worker != search || isFinishing() || isDestroyed()) return;
+                search = null;
+                String saved = Address.origin(address);
+                if (auto && (servers.contains(saved) || servers.size() == 1 || (servers.isEmpty() && saved != null))) {
+                    connect(servers.size() == 1 ? servers.get(0) : saved);
+                    return;
+                }
+                boolean empty = servers.isEmpty();
+                hint.setText(!error.isEmpty() ? error : empty
+                        ? "Сервер не найден. Проверьте подключение и запуск на ПК."
+                        : "Выберите медиасервер");
+                if (saved != null && !servers.contains(saved)) servers.add(saved);
+                for (String server : servers) {
+                    String label = server.substring(7) + (server.equals(saved) ? "   ·   Последний" : "");
+                    option(list, label, () -> connect(server));
+                }
+                option(list, "Искать снова", () -> discover(true, ""));
+                option(list, "Ввести адрес вручную", () -> form(""));
+                list.getChildAt(1).requestFocus();
+            });
+        }, "LocalMediaDiscovery");
+        search.start();
     }
 
     private void form(String error) {
@@ -68,19 +130,9 @@ public final class TV extends Activity {
         field.setText(address);
         field.setSelectAllOnFocus(true);
         layout.addView(field, dp(370), dp(56));
-        Button button = new Button(this);
-        button.setText("Подключиться");
-        button.setAllCaps(false);
-        button.setTextSize(18);
-        button.setTextColor(MINT);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(370), dp(56));
-        params.topMargin = dp(15);
-        layout.addView(button, params);
-        for (View v : new View[]{field, button}) {
-            style(v, false);
-            v.setOnFocusChangeListener(this::style);
-        }
-        button.setOnClickListener(v -> {
+        style(field, false);
+        field.setOnFocusChangeListener(this::style);
+        Button button = option(layout, "Подключиться", () -> {
             address = field.getText().toString().trim();
             String server = Address.origin(address);
             if (server == null) {
@@ -89,6 +141,7 @@ public final class TV extends Activity {
                 field.requestFocus();
             } else connect(server);
         });
+        option(layout, "К поиску серверов", () -> discover(false, ""));
         field.setOnEditorActionListener((v, action, event) -> {
             if (action != EditorInfo.IME_ACTION_GO && action != EditorInfo.IME_ACTION_DONE) return false;
             return button.performClick();
@@ -108,8 +161,9 @@ public final class TV extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/2");
         page.setWebChromeClient(new WebChromeClient());
         final String home = server + "/";
         page.setWebViewClient(new WebViewClient() {
@@ -135,6 +189,8 @@ public final class TV extends Activity {
                     ready = true;
                     page.setVisibility(View.VISIBLE);
                     page.requestFocus();
+                    address = server.substring(7);
+                    if (!address.contains(":")) address += ":80";
                     prefs.edit().putString("address", address).apply();
                     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 });
@@ -157,7 +213,7 @@ public final class TV extends Activity {
 
     private void offline(WebView page) {
         page.post(() -> {
-            if (browser == page && !ready) form("Нет связи. Проверьте адрес, сеть и версию сервера.");
+            if (browser == page && !ready) discover(false, "Нет связи. Выберите сервер или проверьте адрес.");
         });
     }
 
@@ -188,19 +244,19 @@ public final class TV extends Activity {
         if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
         if (event.getRepeatCount() > 0 && !key.startsWith("Arrow")) return true;
         if (!ready) {
-            if (key.equals("Back")) form("");
+            if (key.equals("Back")) discover(false, "");
             return true;
         }
         // Only fixed key names cross the boundary. No native JS interface.
         page.evaluateJavascript("window.mediaRemote('" + key + "')", handled -> {
-            if (browser == page && key.equals("Back") && !"true".equals(handled)) form("");
+            if (browser == page && key.equals("Back") && !"true".equals(handled)) discover(false, "");
         });
         return true;
     }
 
     @Override protected void onPause() {
         if (browser != null) {
-            browser.evaluateJavascript("var movie=document.querySelector('video');if(movie)movie.pause()", null);
+            browser.evaluateJavascript("if(window.savePlayback)savePlayback();var movie=document.querySelector('video');if(movie)movie.pause()", null);
             browser.onPause();
         }
         super.onPause();
@@ -223,6 +279,8 @@ public final class TV extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (search != null) search.interrupt();
+        search = null;
         if (browser != null) setContentView(new View(this));
         releaseBrowser();
         super.onDestroy();

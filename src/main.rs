@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod catalog;
+mod discovery;
 mod extensions;
 mod lan;
 mod media;
@@ -242,7 +243,8 @@ fn main() {
         .skip(1)
         .filter(|s| !s.starts_with("-psn_"))
         .collect();
-    if !args.is_empty() {
+    let launch = cfg!(windows) && args == ["--start"];
+    if !args.is_empty() && !launch {
         if let Err(e) = cli(&args) {
             eprintln!("{e}");
             std::process::exit(1)
@@ -254,7 +256,7 @@ fn main() {
         return;
     }
     #[cfg(windows)]
-    windows::run();
+    windows::run(launch);
     #[cfg(unix)]
     unix::run();
 }

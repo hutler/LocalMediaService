@@ -74,6 +74,9 @@ fn local_server() {
         include_bytes!("../android/LocalMediaTV.apk")
     );
     let list = get("/list", "");
+    let entry = get("/entry?p=clip.mp4", "");
+    let item = entry.split_once("\r\n\r\n").unwrap().1;
+    assert!(entry.starts_with("HTTP/1.1 200") && list.contains(item) && item.contains("\"stamp\""));
     assert!(
         list.contains("clip.mp4")
             && list.contains("Видео")
@@ -83,6 +86,10 @@ fn local_server() {
     for path in [
         "/file?p=..%2Fclip.mp4",
         "/file?p=private.txt",
+        "/entry?p=private.txt",
+        "/entry?p=..%2Fclip.mp4",
+        "/entry?p=missing.mp4",
+        "/entry?p=outside",
         "/list?p=outside",
         "/list?p=..",
     ] {

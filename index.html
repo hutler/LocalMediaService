@@ -23,6 +23,10 @@ header,.folders button,.controls,.pill,.title{display:flex;align-items:center}
 #refresh{margin-left:auto}
 #apk{color:var(--accent);text-decoration:none;border-radius:.72em;margin-left:.7em}
 #apk:hover{background:#263442}
+#resume{width:100%;margin-top:1.45em;padding:1em 1.15em;background:#183338;gap:1em}
+#resume b{color:var(--accent)}
+#resume .name{flex:1}
+#resumeTime{font-variant-numeric:tabular-nums;color:#c5dedf}
 @media(max-width:620px){header{flex-wrap:wrap;row-gap:1em}#heading{flex:1;min-width:50%}#apk{margin-left:auto;margin-top:.4em}}
 .pill{background:#1c2732;padding:.65em 1em;font-size:.94em;font-weight:500;white-space:nowrap}
 .pill svg{margin-right:.5em}
@@ -88,6 +92,7 @@ main{padding-top:1.4em}h1{font-size:1.55em}.pill,.folders button{font-size:.88em
 <button class="pill" id="refresh"><svg><use href="#i-refresh"/></svg>Обновить</button>
 <a class="pill" id="apk" href="/LocalMediaTV.apk" download="LocalMediaTV.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Android TV · Скачать APK</a>
 </header>
+<button id="resume" class="pill" hidden><b>▶ Продолжить</b><span id="resumeName" class="name"></span><span id="resumeTime"></span></button>
 <div id="message">Открываем папку…</div>
 <section hidden><h2>Папки<span id="nf"></span></h2><div class="grid folders" id="folders"></div></section>
 <section hidden><h2>Видео<span id="nv"></span></h2><div class="grid videos" id="videos"></div></section>
@@ -135,6 +140,7 @@ function list(p){
  $('heading').textContent=p?p.split('/').pop():'Медиатека';
  $('back').hidden=!p;
  $('apk').hidden=!!p||tvApp;
+ $('resume').hidden=true;
  var folders=$('folders'), videos=$('videos'), msg=$('message');
  folders.innerHTML=videos.innerHTML='';
  folders.parentNode.hidden=videos.parentNode.hidden=true;
@@ -146,7 +152,7 @@ function list(p){
   var focus=null;
   data.entries.forEach(function(entry){
    var folder=entry.size===null, name=entry.name, full=(p?p+'/':'')+name;
-   var b=document.createElement('button');b.title=name;
+   var b=document.createElement('button');b.title=name;b.entry=entry;
    b.indexInGrid=(folder?folders:videos).childElementCount;
    if(folder){
     b.innerHTML=icon('folder')+'<span class="name"></span>';
@@ -176,6 +182,7 @@ function list(p){
   folders.parentNode.hidden=!folders.childElementCount;videos.parentNode.hidden=!videos.childElementCount;
   msg.hidden=!!data.entries.length;msg.textContent='В этой папке нет видео и вложенных папок.';
   focusCard(focus||folders.firstChild||videos.firstChild||($('back').hidden?$('refresh'):$('back')));
+  emit('listed',data);
  }).catch(function(){if(id===request){msg.hidden=false;msg.textContent='Папка недоступна. Проверьте сервер и нажмите «Обновить».';$('refresh').focus()}});
 }
 $('refresh').onclick=function(){list(path)};
@@ -193,7 +200,8 @@ function clock(seconds){
  function two(n){return ('0'+n).slice(-2)}
  return (m>59?Math.floor(m/60)+':'+two(m%60):m)+':'+two(t%60);
 }
-function now(){return offset+(v.currentTime||0)}
+var loadingAt=null;
+function now(){return loadingAt!==null?loadingAt:offset+(v.currentTime||0)}
 function update(){
  var total=duration||(!pc&&isFinite(v.duration)?v.duration:0);
  seek.disabled=!total;seek.max=total||1;
@@ -225,12 +233,12 @@ function start(usePC,at,paused){
  cancelSeek();
  var opts={pc:usePC,query:'',mode:'Через ПК',locked:false};
  emit('prepare',opts);
- pc=opts.pc;offset=pc?at:0;
+ pc=opts.pc;offset=pc?at:0;loadingAt=at;
  $('mode').textContent=pc?opts.mode:'Оригинал';
  $('mode').disabled=opts.locked;
  $('notice').textContent='Загрузка…';
  var url=pc?api('stream',file)+'&t='+at.toFixed(2)+opts.query:api('file',file);
- v.onloadedmetadata=function(){if(!pc&&at)v.currentTime=at;update()};
+ v.onloadedmetadata=function(){if(!pc&&at)v.currentTime=at;loadingAt=null;update()};
  if(!emit('source',{url:url,paused:paused}))v.src=url;
  if(!paused)play();
  else {$('play').innerHTML=icon('play');hint()}
@@ -238,14 +246,14 @@ function start(usePC,at,paused){
  emit('started');
 }
 var lastButton;
-function openMovie(full,name,button){
+function openMovie(full,name,button,at){
  var id=++active;
  lastButton=button;file=full;duration=0;dragging=false;
  $('filename').textContent=name;$('mode').hidden=!ff;
  player.hidden=false;$('library').hidden=true;$('play').focus();hint();
  $('play').innerHTML=icon('play');
- emit('open');
- start(ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name),0);
+ emit('open',button.entry);
+ start(ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name),at||0);
  if(ff)fetchJson('info',full).then(function(info){
   if(active!==id)return;
   duration=info.duration;update();
@@ -256,10 +264,13 @@ function openMovie(full,name,button){
 }
 function closeMovie(){
  emit('close');
- ++active;clearTimeout(timer);cancelSeek();file='';v.pause();v.removeAttribute('src');v.load();
+ ++active;clearTimeout(timer);cancelSeek();file='';loadingAt=null;v.pause();v.removeAttribute('src');v.load();
  if(document.fullscreenElement)document.exitFullscreen();
  else if(document.webkitFullscreenElement)document.webkitExitFullscreen();
- player.hidden=true;$('library').hidden=false;focusCard(lastButton);
+ player.hidden=true;$('library').hidden=false;
+ emit('returned');
+ if(lastButton.hidden)lastButton=lastCard||$('refresh');
+ focusCard(lastButton);
  // Some TV browsers reset focus after completing a history transition.
  requestAnimationFrame(function(){
   if(player.hidden&&document.activeElement===document.body&&lastButton.isConnected)focusCard(lastButton);
@@ -319,12 +330,18 @@ document.addEventListener('fullscreenchange',fullscreenChanged);
 document.addEventListener('webkitfullscreenchange',fullscreenChanged);
 function move(key){
  var from=document.activeElement, folders=$('folders'), videos=$('videos');
+ var resume=$('resume');
  var n=columns(), i=from.indexInGrid, grid=from.parentNode;
  if(i===undefined){
+  if(from===resume){
+   if(key==='ArrowUp')focusCard($('refresh'));
+   if(key==='ArrowDown')focusCard(lastCard||folders.firstChild||videos.firstChild);
+   return;
+  }
   if(key==='ArrowLeft'&&from===$('apk'))focusCard($('refresh'));
   else if(key==='ArrowLeft'&&path)focusCard($('back'));
   if(key==='ArrowRight'&&from!==$('apk'))focusCard(from===$('refresh')&&!$('apk').hidden?$('apk'):$('refresh'));
-  if(key==='ArrowDown')focusCard(lastCard||folders.firstChild||videos.firstChild);
+  if(key==='ArrowDown')focusCard(!resume.hidden?resume:lastCard||folders.firstChild||videos.firstChild);
   return;
  }
  var items=grid.children, col=i%n, row=i-col;
@@ -340,7 +357,7 @@ function move(key){
    items=folders.children;row=Math.floor((items.length-1)/n)*n;
   }else{
    lastCard=from;
-   focusCard(path&&col<n/2?$('back'):$('refresh'));return;
+   focusCard(!resume.hidden?resume:path&&col<n/2?$('back'):$('refresh'));return;
   }
  }else if(row+n<items.length)row+=n;
  else if(grid===folders&&videos.childElementCount){items=videos.children;row=0}
