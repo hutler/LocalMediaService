@@ -3,6 +3,8 @@
  var guide=element('div','bladeGuide',library.querySelector('.content'));
  guide.innerHTML='<span><kbd>← →</kbd> Разделы</span><span><kbd>OK</kbd> Открыть</span><span><kbd>↑</kbd> Оформление</span>';
  try{enabled=localStorage.getItem(key)==='on'}catch(e){}
+ var profile={key:key+'.theme',theme:'lime'};
+ if(enabled)emit('themeProfile',profile);
  function paint(i){
   var previous=active;active=i;
   library.classList.toggle('blades',enabled);
@@ -51,7 +53,11 @@
     toggle=element('button','',options.container);
     toggle.onclick=function(){
      enabled=!enabled;
-     try{localStorage.setItem(key,enabled?'on':'off')}catch(e){}
+     try{
+      localStorage.setItem(key,enabled?'on':'off');
+      if(!enabled)localStorage.removeItem(profile.key);
+     }catch(e){}
+     emit('themeProfile',enabled?profile:null);
      paint(path===continuing?2:path?1:0);
      options.close();
      if(enabled)tabs[active].focus();

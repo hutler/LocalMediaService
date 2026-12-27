@@ -1,5 +1,5 @@
 (function(){
- var key='local-media.theme',root=document.documentElement;
+ var defaultKey='local-media.theme',key=defaultKey,root=document.documentElement;
  var colors=['accent','canvas','surface','glow','raised','selected','muted','ink'];
  // Stable IDs keep a saved choice independent of display order.
  var palettes=[
@@ -14,14 +14,19 @@
   ['ruby','Рубин','ff8982 1d1014 311b21 581d29 49272c 63232c e7b9b6 fff1f1'],
   ['ocean','Океан','68ebff 03171e 082d39 064458 124454 105463 a1cfda ebfcff']
  ];
- var selected=0;
- try{var saved=localStorage.getItem(key);palettes.forEach(function(p,i){if(p[0]===saved)selected=i})}catch(e){}
+ var selected=0,regular=0;
+ function loadTheme(fallback){
+  var saved;
+  try{saved=localStorage.getItem(key)}catch(e){}
+  selected=fallback;
+  palettes.forEach(function(p,i){if(p[0]===saved)selected=i});
+ }
  function apply(i){
   var palette=palettes[i],values=palette[2].split(' ');
   root.dataset.theme=palette[0];
   colors.forEach(function(name,n){root.style.setProperty('--'+name,'#'+values[n])});
  }
- apply(selected);
+ loadTheme(0);apply(selected);
  var open=element('button','pill',$('refresh').parentNode);
  open.id='appearance';open.title='Оформление';open.setAttribute('aria-label',open.title);
  open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-expanded','false');
@@ -62,6 +67,17 @@
  box.addEventListener('focusin',function(e){if(!grid.contains(e.target))apply(selected)});
  window.addEventListener('popstate',function(){if(!shade.hidden)dismiss()});
  modules.push({
+  themeProfile:function(profile){
+   if(key===defaultKey)regular=selected;
+   if(profile){
+    key=profile.key;
+    var preset=palettes.findIndex(function(p){return p[0]===profile.theme});
+    loadTheme(Math.max(0,preset));
+   }else{
+    key=defaultKey;selected=regular;
+   }
+   apply(selected);
+  },
   catalogFocus:function(b){return !shade.hidden&&!box.contains(b)},
   catalogKey:function(k){
    if(shade.hidden)return false;
