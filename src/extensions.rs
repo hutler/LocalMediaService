@@ -29,6 +29,18 @@ const EMPTY: Module = Module {
 };
 const MODULES: &[Module] = &[
     Module {
+        name: "Themes",
+        js: include_str!("../Modules/Themes.js"),
+        css: include_str!("../Modules/Themes.css"),
+        ..EMPTY
+    },
+    Module {
+        name: "Blades",
+        js: include_str!("../Modules/Blades.js"),
+        css: include_str!("../Modules/Blades.css"),
+        ..EMPTY
+    },
+    Module {
         name: "AndroidTV",
         js: concat!(
             include_str!("../Modules/Resume.js"),

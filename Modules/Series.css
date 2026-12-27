@@ -1,4 +1,4 @@
-#upNext{position:absolute;z-index:5;right:5%;bottom:18%;max-width:90%;width:30em;padding:1.4em;background:#111b26fa;box-shadow:0 12px 45px #0008;border:1px solid #354050;border-radius:1em}
+#upNext{position:absolute;z-index:5;right:5%;bottom:18%;max-width:90%;width:30em;padding:1.4em;background:var(--surface,#111b26fa);box-shadow:0 12px 45px #0008;border:1px solid #354050;border-radius:1em}
 #upNext .name{margin-bottom:1.1em}
 #upNext button{display:inline-flex;margin-right:1em}
 #upNext button:first-of-type{background:var(--accent);color:#0b171b;font-weight:600}

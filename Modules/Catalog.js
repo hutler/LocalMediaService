@@ -9,7 +9,7 @@ function element(tag,cls,into){
 }
 function columns(){return parseInt(getComputedStyle(videos).getPropertyValue('--columns'),10)||4}
 function focusCard(b,vertical){
- if(!b||b.hidden||!b.isConnected)return;
+ if(!b||b.hidden||!b.isConnected||emit('catalogFocus',b))return;
  if(b.parentNode===videos){
   lastCard=b;
   if(!vertical)column=b.indexInGrid%columns();
@@ -145,7 +145,7 @@ function addVideo(dir,entry,id,shortcut){
    else{
     img.className='loaded';
     if(img.naturalHeight>img.naturalWidth)art.classList.add('poster');
-    else{
+    if(Math.abs(img.naturalWidth/img.naturalHeight-16/9)>.02){
      var blur=img.cloneNode();blur.className='blur';art.insertBefore(blur,img);
     }
    }
@@ -234,6 +234,7 @@ async function list(p,tree,collapse,enterGrid){
  var id=++request;
  batch=null;path=p;lastCard=null;column=0;
  if(drawer())hideTree();
+ emit('directory',p);
  $('heading').title=$('heading').textContent=p===continuing?'Продолжить':p?p.split('/').pop():'Все видео';
  $('crumb').textContent=parentDir(p).split('/').join(' / ');
  $('back').hidden=!p;$('apk').hidden=tvApp;

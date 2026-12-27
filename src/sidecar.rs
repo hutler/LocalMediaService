@@ -1,4 +1,5 @@
-use crate::catalog::{skip, valid};
+mod episode;
+use crate::catalog::{EXTS, skip, valid};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -65,14 +66,21 @@ enum Folder {
 }
 
 // Resolve sidecars solely from the already validated video's parent directory.
-// Only exact stems plus optional labels are accepted. Never follow links.
+// Prefer exact names. Only use episode matches that identify a single video.
 pub fn find(video: &Path) -> Files {
     let mut found = Files::default();
     let (Some(parent), Some(stem)) = (video.parent(), video.file_stem().and_then(|s| s.to_str()))
     else {
         return found;
     };
+    let target = episode::parse(stem).map(|p| p.0);
     let stem = stem.to_lowercase();
+    let mut numbered = Files::default();
+    let mut unseasoned = Files::default();
+    let mut same_season = false;
+    let mut other_season = false;
+    let mut inferred_season = None;
+    let mut conflicting_seasons = false;
     let mut dirs = vec![(parent.to_owned(), Folder::Video, String::new())];
     while let Some((dir, folder, label)) = dirs.pop() {
         let Ok(entries) = fs::read_dir(dir) else {
@@ -110,34 +118,138 @@ pub fn find(video: &Path) -> Files {
             let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
                 continue;
             };
-            let tracks = if folder != Folder::Subtitles
-                && AUDIO.contains(&ext.to_ascii_lowercase().as_str())
+            let ext = ext.to_ascii_lowercase();
+            let Some(base) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if folder == Folder::Video && EXTS.contains(&ext.as_str()) {
+                if let Some(ep) = target
+                    && path.file_name() != video.file_name()
+                    && let Some((other, _)) = episode::parse(base)
+                    && other.number == ep.number
+                    && let Ok(meta) = entry.metadata()
+                    && !skip(&meta)
+                    && meta.is_file()
+                {
+                    if ep.season.is_some() && other.season.is_some() && ep.season != other.season {
+                        other_season = true;
+                    } else {
+                        same_season = true;
+                    }
+                }
+                continue;
+            }
+            let audio = folder != Folder::Subtitles && AUDIO.contains(&ext.as_str());
+            if !audio && (folder == Folder::Audio || subtitle_format(path).is_none()) {
+                continue;
+            }
+            let (track, tag) = if let Some(tag) = suffix(base, &stem) {
+                (None, tag.to_owned())
+            } else if let Some(ep) = target
+                && let Some((track, tag)) = episode::parse(base)
+                && track.number == ep.number
+                && (track.season.is_none() || ep.season.is_none() || track.season == ep.season)
             {
-                &mut found.audio
-            } else if folder != Folder::Audio && subtitle_format(path).is_some() {
-                &mut found.subtitles
+                (Some(track), tag)
             } else {
                 continue;
             };
-            let Some(tag) = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .and_then(|s| suffix(s, &stem))
-            else {
-                continue;
-            };
-            if let Ok(meta) = entry.metadata()
-                && !skip(&meta)
-                && meta.is_file()
-                && tracks.len() < 16
+            if !entry
+                .metadata()
+                .is_ok_and(|meta| !skip(&meta) && meta.is_file())
             {
+                continue;
+            }
+            let files = match track {
+                None => &mut found,
+                Some(ep) => {
+                    if let Some(s) = ep.season {
+                        conflicting_seasons |= inferred_season.is_some_and(|prev| prev != s);
+                        inferred_season = Some(s);
+                        &mut numbered
+                    } else {
+                        &mut unseasoned
+                    }
+                }
+            };
+            let tracks = if audio {
+                &mut files.audio
+            } else {
+                &mut files.subtitles
+            };
+            if tracks.len() < 16 {
                 tracks.push((entry.path(), format!("{label} {tag}").trim().to_owned()));
             }
         }
     }
-    found.audio.sort_unstable();
-    found.subtitles.sort_unstable();
+    for (exact, mut seasonal, mut plain) in [
+        (&mut found.audio, numbered.audio, unseasoned.audio),
+        (
+            &mut found.subtitles,
+            numbered.subtitles,
+            unseasoned.subtitles,
+        ),
+    ] {
+        exact.sort_unstable();
+        if !same_season && !conflicting_seasons {
+            seasonal.sort_unstable();
+            exact.extend(seasonal);
+        }
+        if !same_season && !other_season {
+            plain.sort_unstable();
+            exact.extend(plain);
+        }
+        exact.truncate(16);
+    }
     found
+}
+
+#[test]
+fn match_both_track_types_by_episode_without_crossing_seasons() {
+    let root = std::env::temp_dir().join(format!("local-media-episodes-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for sub in ["Audio/RUS", "Subs", "Subtitles/eng"] {
+        fs::create_dir_all(root.join(sub)).unwrap();
+    }
+    let video = root.join("Шоу.S01E02.mkv");
+    for name in [
+        "Шоу.S01E02.mkv",
+        "Шоу.S01E02.ru.srt",
+        "Шоу.S01E02.en.ac3",
+        "Шоу.S01E20.mkv",
+        "Audio/RUS/Release.1x02.Studio.mka",
+        "Subs/Другой релиз.S01E02.ru.forced.ass",
+        "Subtitles/eng/02.srt",
+        "Озвучка.Серия 2.ru.aac",
+        "Other.S02E02.ru.ac3",
+        "Other.S02E02.ru.srt",
+        "Subs/020.srt",
+        "Sample.02.ac3",
+    ] {
+        fs::write(root.join(name), b"").unwrap();
+    }
+    let unique = find(&video);
+    fs::write(root.join("Шоу.S02E02.mkv"), b"").unwrap();
+    let seasons = find(&video);
+    fs::write(root.join("Другое.S01E02.mp4"), b"").unwrap();
+    let mixed = find(&video);
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(unique.audio.len(), 3);
+    assert_eq!(unique.subtitles.len(), 3);
+    assert_eq!(unique.subtitles[2].1, "eng");
+    assert_eq!(unique.audio[2].1, "ru");
+    assert_eq!(seasons.audio, unique.audio[..2]);
+    assert_eq!(seasons.subtitles, unique.subtitles[..2]);
+    assert_eq!(seasons.audio[1].1, "RUS Studio");
+    assert_eq!(seasons.subtitles[1].1, "ru forced");
+    assert_eq!(
+        mixed.audio,
+        vec![(root.join("Шоу.S01E02.en.ac3"), "en".into())]
+    );
+    assert_eq!(
+        mixed.subtitles,
+        vec![(root.join("Шоу.S01E02.ru.srt"), "ru".into())]
+    );
 }
 
 #[test]

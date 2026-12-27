@@ -16,7 +16,7 @@ use std::{
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
-const EXTS: &[&str] = &[
+pub(crate) const EXTS: &[&str] = &[
     "mp4", "m4v", "mkv", "mov", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts",
     "3gp", "ogv", "vob", "divx", "m2v",
 ];

@@ -1,0 +1,32 @@
+#appearance{color:var(--accent)}
+#appearanceShade{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:flex-end;padding:2vw;background:#0004}
+#appearancePanel{width:min(27em,100%);max-height:95vh;overflow:auto;background:var(--surface);color:var(--ink);border:1px solid #ffffff30;box-shadow:0 12px 55px #0009;border-radius:1.15em;padding:1.3em;scroll-padding:1em}
+.panelTitle{display:flex;justify-content:space-between;align-items:center;margin-bottom:1em}
+.panelTitle h2{margin:0;font-size:1.45em}
+.panelTitle button{font-size:1.5em;width:1.55em;text-align:center}
+.themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75em}
+.themes button,.appearanceExtras button{display:flex;align-items:center;gap:.55em;background:var(--raised);font-size:.96em;padding:.8em .65em;min-height:3.35em}
+.themes i{width:1.45em;height:1.45em;flex:none;border-radius:50%;border:1px solid #ffffff50}
+#appearancePanel button[aria-pressed=true]{color:var(--accent);background:var(--selected)}
+#appearancePanel button[aria-pressed=true]:after{content:'✓';margin-left:auto;font-weight:700}
+.themeHint{margin-top:1.3em;color:var(--muted);font-size:.85em}
+.appearanceExtras:empty{display:none}
+.appearanceExtras{margin-top:1.2em;border-top:1px solid #ffffff30;padding-top:1.2em}
+.appearanceExtras button{width:100%}
+@media(max-width:450px){#appearancePanel{padding:1em}.themes button{font-size:.9em;padding:.5em;gap:.4em}.themes{gap:.65em}}
+/* Flat olive controls, recessed surfaces and square edges. */
+[data-theme=olive] #library{font-family:Tahoma,Arial,sans-serif}
+[data-theme=olive] #library :is(button,.art,.modes,.pill,section,.branch,.location,kbd,.children,#nv){border-radius:1px}
+[data-theme=olive] #sidebar,[data-theme=olive] #library .content{background:var(--surface)}
+[data-theme=olive] #catalog{background:var(--canvas);box-shadow:inset 1px 1px #192119,inset -1px -1px #86907a;padding-top:var(--pad)}
+[data-theme=olive] #library :is(.pill,.modes,.themes button,.appearanceExtras button,.art,#details button){box-shadow:inset 1px 1px #97a088,inset -1px -1px #222820}
+[data-theme=olive] #library :is(.active,button[aria-pressed=true]){box-shadow:inset 1px 1px #21281c,inset -1px -1px #929d85}
+[data-theme=olive] #library button:focus{outline:2px solid var(--accent)}
+[data-theme=olive] .brand,[data-theme=olive] h1{color:var(--accent)}
+/* Polished silver controls and green selection bars. */
+[data-theme=lime] #library :is(header .pill,.modes){background:linear-gradient(#fff,#d5dedf 49%,#abb7b5 51%,#e9efed);color:#223127;border-radius:2em}
+[data-theme=lime] #library :is(.active,.modes button[aria-pressed=true],#watch){background:linear-gradient(#d7ff77,#96d424 48%,#76ba1e 51%,#aee23a);color:#193011;border-radius:2em}
+[data-theme=lime] #sidebar{background:radial-gradient(ellipse at 0 45%,#537236,#182719 90%);border-right:3px solid #dfe8de;border-radius:0 2em 2em 0;overflow:hidden}
+[data-theme=lime] #library button:focus{outline-color:#d6ff80;box-shadow:0 0 1.15em #affd4d70}
+[data-theme=violet] #library button:focus{box-shadow:0 0 1.25em #b34aff8c}
+[data-theme=sakura] #library .active,[data-theme=ocean] #library .active{border-radius:2em}
