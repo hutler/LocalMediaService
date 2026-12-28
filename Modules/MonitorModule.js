@@ -1,6 +1,6 @@
 (function(){
  var profile={},sid='',timerId,source='',stalls=0,playing=false,serial=0;
- var job=null,nativeOnly=false,copying=false;
+ var job=null,nativeOnly=false,copying=false,sourceRange=null;
  var mime='video/mp4; codecs="avc1.640028,mp4a.40.2"';
  // The picker edits a draft. Commit only on playback, and carry the choice
  // through seeks, track changes and automatic episode advances.
@@ -71,12 +71,18 @@
    if(v.buffered.start(i)<=t+.25&&v.buffered.end(i)>t)return v.buffered.end(i)-t;
   return 0;
  }
+ // Report the selected stream, not the HDR preference or the TV panel mode.
+ function streamRange(){
+  if(v.error||loadingAt!==null)return null;
+  if(pc&&!copying)return sourceRange==='PQ'||sourceRange==='HLG'?'HDR_TO_SDR':'SDR';
+  return sourceRange;
+ }
  function report(end){
   if(!sid||!file)return;
   var session=sid,seq=++serial;
   var data={id:sid,name:$('filename').textContent,position:now(),duration:duration||0,
-   buffered:buffered(),paused:v.paused||v.ended||!!v.error,pc:pc,input:source,output:v.videoWidth?
-    (copying?'HDR ':pc?'H.264 SDR ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
+   buffered:buffered(),paused:v.paused||v.ended||!!v.error,pc:pc,range:streamRange(),input:source,output:v.videoWidth?
+    (copying?'HEVC ':pc?'H.264 ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
   if(pc&&buffer!==null)data.buffer=buffer;
   if(v.native)data.exo=true;
   fetch('/pulse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -112,7 +118,8 @@
    buffer=preset.buffer;
    // Start with the requested size before the first heartbeat returns.
    target=(buffer===null?profile.buffer:buffer)||15;
-   source='';stalls=0;nativeOnly=false;sid=id();timerId=setInterval(function(){report(false)},1000);
+   source='';sourceRange=null;copying=false;
+   stalls=0;nativeOnly=false;sid=id();timerId=setInterval(function(){report(false)},1000);
   },
   prepare:function(opts){
    playing=false;
@@ -127,7 +134,10 @@
   },
   started:function(){report(false)},
   source:attach,error:fallback,
-  metadata:function(info){source=(info.video.toUpperCase()+' '+info.size+(info.hdr?' HDR '+info.hdr:'')).trim()},
+  metadata:function(info){
+   sourceRange=info.hdr||(info.video?'SDR':null);
+   source=(info.video.toUpperCase()+' '+info.size+(info.hdr?' HDR '+info.hdr:'')).trim();
+  },
   close:function(){release();clearInterval(timerId);report(true);sid=''}
  });
 })();

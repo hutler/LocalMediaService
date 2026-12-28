@@ -59,6 +59,15 @@ impl Profile {
     }
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StreamRange {
+    Sdr,
+    Pq,
+    Hlg,
+    HdrToSdr,
+}
+
 #[derive(Default, Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Pulse {
@@ -73,10 +82,41 @@ pub struct Pulse {
     pub paused: bool,
     pub pc: bool,
     pub exo: bool,
+    pub range: Option<StreamRange>,
     pub input: String,
     pub output: String,
     stalls: u32,
     end: bool,
+}
+
+impl Pulse {
+    pub fn range_label(&self) -> &'static str {
+        match self.range {
+            Some(StreamRange::Sdr) => "SDR",
+            Some(StreamRange::Pq) => "HDR PQ",
+            Some(StreamRange::Hlg) => "HDR HLG",
+            Some(StreamRange::HdrToSdr) => "HDR → SDR",
+            None => "Режим неизвестен",
+        }
+    }
+}
+
+#[test]
+fn playback_range_labels_preserve_missing_reports() {
+    for (wire, label) in [
+        ("SDR", "SDR"),
+        ("PQ", "HDR PQ"),
+        ("HLG", "HDR HLG"),
+        ("HDR_TO_SDR", "HDR → SDR"),
+    ] {
+        let p: Pulse = serde_json::from_value(json!({"range":wire, "paused":true})).unwrap();
+        assert_eq!(p.range_label(), label);
+        assert_eq!(json!(p)["range"], wire);
+    }
+    for data in [json!({}), json!({"range":null})] {
+        let p: Pulse = serde_json::from_value(data).unwrap();
+        assert_eq!(p.range_label(), "Режим неизвестен");
+    }
 }
 
 #[derive(Clone, Default, Serialize)]

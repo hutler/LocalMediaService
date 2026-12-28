@@ -64,3 +64,39 @@ test('playback failure retries in SDR once at the same time and resets for the n
   mod.metadata({video:'h264',hdr:null});
   assert.deepEqual(prepare({pc:false}), {pc:false,query:''});
 });
+
+test('statistics follow the active stream, including remux, fallback and episode changes', () => {
+  const v = {native:true, paused:true, buffered:{length:0}, videoWidth:1920, videoHeight:1080,
+    addEventListener(){}, openNative(){}};
+  let state;
+  const ctx = {
+    v, modules:[], file:'episode.mkv', ff:true, pc:false, duration:90, loadingAt:null,
+    now:()=>12, emit(){}, $:()=>({}), setInterval(){}, clearInterval(){},
+    fetch:(_,req)=>{state=JSON.parse(req.body);return Promise.resolve({ok:false})}
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../Modules/MonitorModule.js'),'utf8'),ctx);
+  const monitor=ctx.modules[0];
+  function report(pc,copy=false){
+    ctx.pc=pc;
+    monitor.source({copy});
+    monitor.started();
+    return state.range;
+  }
+  monitor.open();
+  monitor.metadata({video:'hevc',size:'1920×1080',hdr:'PQ'});
+  assert.equal(report(false),'PQ');
+  assert.equal(report(true,true),'PQ');
+  assert.equal(report(true),'HDR_TO_SDR');
+  assert.ok(state.paused);
+  ctx.loadingAt=12;
+  assert.equal(report(false),null);
+  ctx.loadingAt=null;
+  monitor.close();
+  monitor.open();
+  assert.equal(report(false),null);
+  monitor.metadata({video:'h264',size:'1280×720',hdr:null});
+  assert.equal(report(false),'SDR');
+  assert.equal(report(true),'SDR');
+  monitor.metadata({video:'hevc',size:'1920×1080',hdr:'HLG'});
+  assert.equal(report(false),'HLG');
+});

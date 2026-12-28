@@ -177,7 +177,7 @@ impl Desktop {
             } else {
                 match client.enc.encoder.as_str() {
                     "cuda" => "CUDA + NVENC",
-                    "copy" => "HDR без перекодирования видео",
+                    "copy" => "Без перекодирования видео",
                     "nvenc" => "NVENC",
                     "cpu" => "CPU",
                     "videotoolbox" => "VideoToolbox",
@@ -187,12 +187,13 @@ impl Desktop {
             let player = if s.exo { "    ·    ExoPlayer" } else { "" };
             rows.push(format!("{}{player}    ·    {}", client.ip, s.name));
             rows.push(format!(
-                "{}    {} / {}",
+                "{}   ·   {}   ·   {} / {}",
                 if s.paused {
                     "Пауза"
                 } else {
                     "Просмотр"
                 },
+                s.range_label(),
                 clock(s.position),
                 clock(s.duration)
             ));

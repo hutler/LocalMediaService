@@ -81,6 +81,32 @@ fn local_server() {
         assert_eq!(json["target"], target);
         assert_eq!(json["buffer"], 15);
     }
+    let ranges = || {
+        let response = get("/monitor", "");
+        let viewers: Vec<serde_json::Value> =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        viewers
+            .into_iter()
+            .map(|v| {
+                (
+                    v["state"]["id"].as_str().unwrap().to_owned(),
+                    v["state"]["range"].clone(),
+                )
+            })
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    assert!(ranges()["tv"].is_null());
+    assert!(pulse(r#"{"id":"tv","range":"PQ"}"#).starts_with("HTTP/1.1 200"));
+    assert!(pulse(r#"{"id":"other","range":"HLG"}"#).starts_with("HTTP/1.1 200"));
+    assert_eq!(ranges()["tv"], "PQ");
+    assert!(
+        pulse(r#"{"id":"tv","pc":true,"paused":true,"range":"HDR_TO_SDR"}"#)
+            .starts_with("HTTP/1.1 200")
+    );
+    let states = ranges();
+    assert_eq!(states["tv"], "HDR_TO_SDR");
+    assert_eq!(states["other"], "HLG");
+    assert!(pulse(r#"{"id":"other","end":true}"#).starts_with("HTTP/1.1 204"));
     assert!(pulse(r#"{"id":"tv","pc":true,"buffer":999}"#).starts_with("HTTP/1.1 400"));
     assert!(pulse(r#"{"id":"tv","end":true}"#).starts_with("HTTP/1.1 204"));
     let html = get("/", "");
