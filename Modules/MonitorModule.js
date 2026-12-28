@@ -1,6 +1,6 @@
 (function(){
  var profile={},sid='',timerId,source='',stalls=0,playing=false,serial=0;
- var job=null,nativeOnly=false;
+ var job=null,nativeOnly=false,copying=false;
  var mime='video/mp4; codecs="avc1.640028,mp4a.40.2"';
  // The picker edits a draft. Commit only on playback, and carry the choice
  // through seeks, track changes and automatic episode advances.
@@ -28,7 +28,8 @@
  // Append fragmented MP4 incrementally. Native playback remains available on older TVs.
  function attach(data){
   release();
-  if(!pc||nativeOnly||!window.MediaSource||!window.AbortController||!window.ReadableStream||
+  copying=!!data.copy;
+  if(!pc||copying||nativeOnly||!window.MediaSource||!window.AbortController||!window.ReadableStream||
      !MediaSource.isTypeSupported||!MediaSource.isTypeSupported(mime))return false;
   var ms=new MediaSource(),state={abort:new AbortController(),url:URL.createObjectURL(ms)};
   job=state;
@@ -74,7 +75,7 @@
   var session=sid,seq=++serial;
   var data={id:sid,name:$('filename').textContent,position:now(),duration:duration||0,
    buffered:buffered(),paused:v.paused||v.ended||!!v.error,pc:pc,input:source,output:v.videoWidth?
-    (pc?'H.264 ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
+    (copying?'HDR ':pc?'H.264 SDR ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
   if(pc&&buffer!==null)data.buffer=buffer;
   fetch('/pulse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
    .then(function(r){if(r.ok&&!end)return r.json()})
@@ -112,6 +113,7 @@
    playing=false;
    opts.query+='&sid='+sid;
    var height=override===null?profile.height:override;
+    opts.height=height;
    if(override!==null)opts.query+='&height='+override;
    if(ff&&height){
     opts.locked=opts.pc=true;
@@ -120,7 +122,7 @@
   },
   started:function(){report(false)},
   source:attach,error:fallback,
-  metadata:function(info){source=(info.video.toUpperCase()+' '+info.size).trim()},
+  metadata:function(info){source=(info.video.toUpperCase()+' '+info.size+(info.hdr?' HDR '+info.hdr:'')).trim()},
   close:function(){release();clearInterval(timerId);report(true);sid=''}
  });
 })();

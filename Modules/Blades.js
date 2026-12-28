@@ -98,7 +98,9 @@
  var buffer=option('buffer','Буфер через ПК',
   {server:'Как на сервере',auto:'Авто',s5:'5 с',s15:'15 с',s30:'30 с',s60:'60 с'},
   'Запас видео на этом устройстве при просмотре через ПК. В режиме «Авто» после остановок на подкачку запас растёт с 15 до 30 и затем до 60 секунд. Прямым потоком управляет телевизор.');
- buffer.hidden=true;
+ var hdr=option('hdr','Режим HDR',{auto:'Авто',original:'Оригинал HDR',sdr:'HDR → SDR'},
+  'Авто учитывает поддержку HDR и выбранное качество. Оригинал передаёт видео без уменьшения разрешения. Если плеер не откроет HDR, сервер попробует SDR. Для блеклой картинки выберите HDR → SDR.');
+ hdr.hidden=buffer.hidden=true;
  element('h3','',body).textContent='Цветовая тема';
  var themes=element('div','',body);
  var exit=element('button','bladeExit',body);
@@ -213,6 +215,7 @@
    if(subtitles.value!=='off')defaults.subs=subtitles.value;
   },
   manualAdvance:function(){return enabled&&advance.value==='ask'},
+  defaultHdr:function(preset){if(enabled&&!hdr.hidden)preset.mode=hdr.value},
   defaultBuffer:function(preset){
    if(enabled&&!buffer.hidden&&buffer.value!=='server')
     preset.buffer=buffer.value==='auto'?0:Number(buffer.value.slice(1));
@@ -220,8 +223,8 @@
   catalog:function(){
    var focused=presets.contains(document.activeElement);
    var current=source||document.activeElement;
-   if(!ff&&current===buffer){closePicker();focused=true}
-   buffer.hidden=!ff;
+   if(!ff&&(current===buffer||current===hdr)){closePicker();focused=true}
+   hdr.hidden=buffer.hidden=!ff;
    if(audio){
     if(!ff&&(current===audio||current===subtitles)){closePicker();focused=true}
     audio.hidden=subtitles.hidden=!ff;

@@ -26,7 +26,6 @@
 .bladeQuality{margin-bottom:1em}
 .bladeControls,.bladePicker>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65em}
 .bladeControls{margin-bottom:1.4em}
-.bladeControls [data-option=buffer]{grid-column:1/-1}
 #bladeSettings .bladeControls button{display:flex;align-items:center;min-height:3.1em}
 .bladeControls strong{font-weight:500;color:var(--accent);margin-left:auto;text-align:right}
 .bladeControls strong:after{content:"";display:inline-block;width:.43em;height:.43em;transform:rotate(45deg);border:solid currentColor;border-width:2px 2px 0 0;margin:0 .2em .08em .8em}

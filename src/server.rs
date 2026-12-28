@@ -36,6 +36,7 @@ pub struct Params {
     pub s: Option<usize>,
     pub sid: String,
     pub height: Option<u32>,
+    pub copy_hdr: bool,
 }
 
 pub struct App {

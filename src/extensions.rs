@@ -100,6 +100,12 @@ const MODULES: &[Module] = &[
         },
         ..EMPTY
     },
+    // Runs after track selection and quality limits are known.
+    Module {
+        name: "Hdr",
+        js: include_str!("../Modules/Hdr.js"),
+        ..EMPTY
+    },
 ];
 
 async fn tv_apk() -> ([(&'static str, &'static str); 5], Bytes) {
@@ -155,6 +161,7 @@ pub fn prepare(app: &Shared, q: &Params, ip: IpAddr) -> Plan {
         audio: None,
         external: None,
         overlay: None,
+        copy_hdr: q.copy_hdr,
         watch: None,
     };
     for m in MODULES {

@@ -177,6 +177,7 @@ impl Desktop {
             } else {
                 match client.enc.encoder.as_str() {
                     "cuda" => "CUDA + NVENC",
+                    "copy" => "HDR без перекодирования видео",
                     "nvenc" => "NVENC",
                     "cpu" => "CPU",
                     "videotoolbox" => "VideoToolbox",

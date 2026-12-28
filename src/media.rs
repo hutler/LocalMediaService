@@ -24,9 +24,21 @@ use tokio::{
 use tokio_stream::wrappers::ReceiverStream;
 
 const LIMIT: usize = 32 * 1024 * 1024;
+// Resize before the floating-point work. PQ and HLG use different transfer
+// functions, decoded by zscale from the input frame. Clear HDR side data on SDR.
+fn tone_map(dims: &str) -> String {
+    format!(
+        "scale={dims},format=yuv420p10le,\
+        zscale=min=2020_ncl:pin=2020:t=linear:npl=100,format=gbrpf32le,\
+        zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,\
+        sidedata=delete:MASTERING_DISPLAY_METADATA,sidedata=delete:CONTENT_LIGHT_LEVEL,\
+        sidedata=delete:DYNAMIC_HDR_PLUS"
+    )
+}
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Preview,
+    HdrFrame,
     Info,
     Caption(usize),
 }
@@ -121,7 +133,7 @@ impl Media {
         if matches!(kind, Kind::Caption(_)) {
             cmd.args(["-loglevel", "error"]).stderr(Stdio::null());
         }
-        if kind == Kind::Preview {
+        if matches!(kind, Kind::Preview | Kind::HdrFrame) {
             if artwork.is_none() {
                 cmd.args(["-ss", seek]);
             }
@@ -144,18 +156,23 @@ impl Media {
             Self::input(&mut cmd, path);
         }
         match kind {
-            Kind::Preview => {
+            Kind::Preview | Kind::HdrFrame => {
+                let filter = if artwork.is_some() {
+                    "scale=480:720:force_original_aspect_ratio=decrease:force_divisible_by=2"
+                        .to_owned()
+                } else if kind == Kind::HdrFrame {
+                    tone_map("400:226:force_original_aspect_ratio=decrease:force_divisible_by=2")
+                } else {
+                    "scale=400:226:force_original_aspect_ratio=decrease:force_divisible_by=2"
+                        .to_owned()
+                };
                 cmd.args([
                     "-map",
                     &artwork.map_or_else(|| "0:V:0".to_owned(), |id| format!("0:{id}")),
                     "-frames:v",
                     "1",
                     "-vf",
-                    if artwork.is_some() {
-                        "scale=480:720:force_original_aspect_ratio=decrease:force_divisible_by=2"
-                    } else {
-                        "scale=400:226:force_original_aspect_ratio=decrease:force_divisible_by=2"
-                    },
+                    &filter,
                     "-q:v",
                     "4",
                     "-c:v",
@@ -195,7 +212,7 @@ impl Media {
             Ok(data.into())
         }
         let (data, log) = match kind {
-            Kind::Preview => {
+            Kind::Preview | Kind::HdrFrame => {
                 // Drain both pipes concurrently. The thumbnail job already reads the
                 // container metadata, so the catalog needs no extra FFmpeg process.
                 let (jpeg, log) = tokio::try_join!(
@@ -282,6 +299,20 @@ impl Media {
             {
                 data = cover;
                 summary.poster = true;
+            } else if summary.hdr.is_some()
+                && let Ok(Ok((frame, _))) = timeout(
+                    Duration::from_secs(8),
+                    self.capture(
+                        path,
+                        Kind::HdrFrame,
+                        if summary.duration > 3. { "3" } else { "0" },
+                        None,
+                    ),
+                )
+                .await
+                && !frame.is_empty()
+            {
+                data = frame;
             }
         }
         if data.is_empty() {
@@ -354,6 +385,14 @@ impl Media {
     }
 
     pub async fn stream(&self, path: &Path, plan: Plan) -> Result<Response, Code> {
+        let log = self.cached(path, Kind::Info).await?;
+        let log = String::from_utf8_lossy(&log);
+        let hdr = tracks::hdr(&log).is_some();
+        if plan.copy_hdr
+            && (!hdr || plan.overlay.is_some() || tracks::inspect(&log).video != "hevc")
+        {
+            return Err(Code::BAD_REQUEST);
+        }
         let permit = timeout(
             Duration::from_millis(1500),
             self.streams.clone().acquire_owned(),
@@ -361,9 +400,14 @@ impl Media {
         .await
         .map_err(|_| Code::TOO_MANY_REQUESTS)?
         .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
-        for mode in encoders(plan.overlay.is_some()) {
+        let modes = if plan.copy_hdr {
+            vec!["copy"]
+        } else {
+            encoders(hdr || plan.overlay.is_some())
+        };
+        for mode in modes {
             let mut cmd = self.command()?;
-            plan.configure(&mut cmd, path, mode);
+            plan.configure(&mut cmd, path, mode, hdr);
             let mut child = cmd.spawn().map_err(|_| Code::SERVICE_UNAVAILABLE)?;
             let mut out = child.stdout.take().unwrap();
             let mut log = BufReader::new(child.stderr.take().unwrap()).lines();
@@ -426,7 +470,17 @@ impl Media {
             return Ok(Response::builder()
                 .header(CONTENT_TYPE, "video/mp4")
                 .header("X-Encoder", mode)
-                .header("X-Max-Height", plan.height)
+                .header("X-Max-Height", if plan.copy_hdr { 0 } else { plan.height })
+                .header(
+                    "X-Video-Mode",
+                    if plan.copy_hdr {
+                        "hdr-copy"
+                    } else if hdr {
+                        "hdr-to-sdr"
+                    } else {
+                        "sdr"
+                    },
+                )
                 .body(body)
                 .unwrap());
         }
@@ -434,16 +488,17 @@ impl Media {
     }
 }
 
-fn encoders(overlay: bool) -> Vec<&'static str> {
+fn encoders(software_filter: bool) -> Vec<&'static str> {
     if cfg!(target_os = "macos") {
         vec!["videotoolbox", "cpu"]
-    } else if overlay {
+    } else if software_filter {
         vec!["nvenc", "cpu"]
     } else {
         vec!["cuda", "nvenc", "cpu"]
     }
 }
 pub struct Plan {
+    pub copy_hdr: bool,
     pub start: f64,
     pub height: u32,
     pub audio: Option<usize>,
@@ -452,7 +507,7 @@ pub struct Plan {
     pub watch: Option<Watch>,
 }
 impl Plan {
-    fn configure(&self, cmd: &mut Command, path: &Path, mode: &str) {
+    fn configure(&self, cmd: &mut Command, path: &Path, mode: &str, hdr: bool) {
         let (width, rate, peak) = match self.height {
             720 => (1280, 3, 5),
             2160 => (3840, 18, 30),
@@ -472,7 +527,9 @@ impl Plan {
             "-ss",
             &format!("{:.3}", self.start),
         ]);
-        let filter = if mode == "cuda" {
+        let filter = if hdr {
+            tone_map(&dims)
+        } else if mode == "cuda" {
             cmd.args(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
             format!("scale_cuda={dims}:format=yuv420p")
         } else {
@@ -488,13 +545,17 @@ impl Plan {
             self.audio
                 .map_or("0:a:0?".to_string(), |i| format!("0:a:{i}"))
         };
-        if let Some(s) = self.overlay {
-            cmd.args([
-                "-filter_complex",
-                &format!("[0:V:0][0:s:{s}]overlay=eof_action=pass,{filter}[out]"),
-                "-map",
-                "[out]",
-            ]);
+        if self.copy_hdr {
+            cmd.args(["-map", "0:V:0", "-c:v", "copy", "-tag:v", "hvc1"]);
+        } else if let Some(s) = self.overlay {
+            let chain = if hdr {
+                format!(
+                    "[0:V:0]{filter}[base];[0:s:{s}][base]scale2ref[sub][video];[video][sub]overlay=eof_action=pass[out]"
+                )
+            } else {
+                format!("[0:V:0][0:s:{s}]overlay=eof_action=pass,{filter}[out]")
+            };
+            cmd.args(["-filter_complex", &chain, "-map", "[out]"]);
         } else {
             cmd.args(["-map", "0:V:0", "-vf", &filter]);
         }
@@ -506,29 +567,47 @@ impl Plan {
             "-map_chapters",
             "-1",
         ]);
-        match mode {
-            "cpu" => cmd.args([
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-threads", "4",
-            ]),
-            "videotoolbox" => cmd.args(["-c:v", "h264_videotoolbox", "-b:v", &format!("{rate}M")]),
-            _ => cmd.args([
-                "-c:v",
-                "h264_nvenc",
-                "-preset",
-                "p4",
-                "-cq",
-                "21",
-                "-b:v",
-                &format!("{rate}M"),
-            ]),
-        };
+        if !self.copy_hdr {
+            if hdr {
+                cmd.args([
+                    "-color_primaries",
+                    "bt709",
+                    "-color_trc",
+                    "bt709",
+                    "-colorspace",
+                    "bt709",
+                    "-color_range",
+                    "tv",
+                ]);
+            }
+            match mode {
+                "cpu" => cmd.args([
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-threads", "4",
+                ]),
+                "videotoolbox" => {
+                    cmd.args(["-c:v", "h264_videotoolbox", "-b:v", &format!("{rate}M")])
+                }
+                _ => cmd.args([
+                    "-c:v",
+                    "h264_nvenc",
+                    "-preset",
+                    "p4",
+                    "-cq",
+                    "21",
+                    "-b:v",
+                    &format!("{rate}M"),
+                ]),
+            };
+            cmd.args([
+                "-maxrate",
+                &format!("{peak}M"),
+                "-bufsize",
+                &format!("{}M", peak * 2),
+                "-g",
+                "48",
+            ]);
+        }
         cmd.args([
-            "-maxrate",
-            &format!("{peak}M"),
-            "-bufsize",
-            &format!("{}M", peak * 2),
-            "-g",
-            "48",
             "-c:a",
             "aac",
             "-ac",

@@ -127,7 +127,7 @@ $('continue').onclick=function(){navigate(continuing)};
 $('refresh').onclick=function(){list(path)};
 function subtitle(entry){
  var meta=entry.meta||{};
- return [meta.year,meta.genre].filter(Boolean).join(' · ')||bytes(entry.size);
+ return [meta.hdr&&'HDR '+meta.hdr,meta.year,meta.genre].filter(Boolean).join(' · ')||bytes(entry.size);
 }
 function addVideo(dir,entry,id,shortcut){
  var name=entry.name,full=join(dir,name),b=shortcut?document.createElement('button'):element('button','',videos);
@@ -306,7 +306,7 @@ function hideSettings(){
 function updateDetails(){
  var b=detailCard,entry=b.entry,meta=entry.meta||{},mark=b.mark;
  $('movieName').textContent=entry.title||entry.name;
- $('movieMeta').textContent=[meta.year,meta.genre,meta.duration&&clock(meta.duration),bytes(entry.size)].filter(Boolean).join(' · ');
+ $('movieMeta').textContent=[meta.hdr&&'HDR '+meta.hdr,meta.year,meta.genre,meta.duration&&clock(meta.duration),bytes(entry.size)].filter(Boolean).join(' · ');
  $('moviePath').textContent=b.full===entry.name&&!entry.title?'':b.full;
  $('movieProgress').textContent=mark&&mark.done?'Просмотрено':mark&&mark.time?'Остановились на '+clock(mark.time):'';
  $('watch').textContent=mark&&mark.time?'▶ Продолжить':'▶ Смотреть';

@@ -22,7 +22,8 @@ pub struct Track {
 pub struct Info {
     title: String,
     duration: f64,
-    video: String,
+    pub video: String,
+    pub hdr: Option<Hdr>,
     audio: String,
     size: String,
     pub sound: Vec<Track>,
@@ -129,6 +130,31 @@ pub struct Summary {
     pub year: String,
     pub genre: String,
     pub poster: bool,
+    pub hdr: Option<Hdr>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Hdr {
+    Pq,
+    Hlg,
+}
+
+// Inspect the transfer characteristic of the first real video stream (0:V:0).
+// Neither Main 10, BT.2020 primaries nor a filename is evidence of HDR.
+pub fn hdr(log: &str) -> Option<Hdr> {
+    let desc = log
+        .lines()
+        .take_while(|line| !line.starts_with("Output #") && !line.starts_with("Stream mapping:"))
+        .filter_map(|line| line.strip_prefix("  Stream #0:")?.split_once(": Video: "))
+        .map(|(_, desc)| desc)
+        .find(|desc| !desc.contains("(attached pic)"))?;
+    desc.split(['/', '(', ')', ',', ' '])
+        .find_map(|tag| match tag {
+            "smpte2084" => Some(Hdr::Pq),
+            "arib-std-b67" => Some(Hdr::Hlg),
+            _ => None,
+        })
 }
 pub fn summary(log: &str) -> Summary {
     let year = ["date", "year"]
@@ -147,6 +173,7 @@ pub fn summary(log: &str) -> Summary {
         year,
         genre: tag(log, "genre"),
         poster: false,
+        hdr: hdr(log),
     }
 }
 
@@ -261,6 +288,7 @@ pub fn inspect(log: &str) -> Info {
     let mut info = Info {
         title: movie_title(log),
         duration: duration(log),
+        hdr: hdr(log),
         ..Info::default()
     };
     info.chapters = chapters(log, info.duration);
@@ -318,6 +346,27 @@ pub fn inspect(log: &str) -> Info {
         info.audio = t.codec.clone()
     }
     info
+}
+
+#[test]
+fn hdr_uses_primary_video_transfer_only() {
+    let base = "Input #0, mov:\n  Metadata:\n    title : smpte2084\n  Stream #0:0: Video: mjpeg (attached pic)\n  Stream #0:1[0x1](eng): Video: hevc (Main 10), yuv420p10le(tv, bt2020nc/bt2020/";
+    for (tag, expected) in [
+        ("smpte2084", Some(Hdr::Pq)),
+        ("arib-std-b67", Some(Hdr::Hlg)),
+        ("bt709", None),
+        ("unknown", None),
+    ] {
+        let log = format!(
+            "{base}{tag}, progressive), 3840x2160\n  Stream #0:2: Video: hevc, yuv420p10le(tv, smpte2084)"
+        );
+        assert_eq!(inspect(&log).hdr, expected);
+        assert_eq!(summary(&log).hdr, expected);
+    }
+    assert_eq!(
+        hdr("Output #0, mp4:\n  Stream #0:0: Video: hevc, smpte2084"),
+        None
+    );
 }
 
 #[test]

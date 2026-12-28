@@ -244,8 +244,8 @@
    button.hidden=sound.length<2&&!subs.length&&!(sound[0]&&sound[0].external);
   },
   prepare:function(opts){
-   if(needsAudio()){opts.query+='&audio='+audio;opts.pc=opts.locked=true}
-   if(bitmap(sub)){opts.query+='&overlay='+sub;opts.pc=opts.locked=true}
+   if(needsAudio()){opts.query+='&audio='+audio;opts.audioSelected=opts.pc=opts.locked=true}
+   if(bitmap(sub)){opts.query+='&overlay='+sub;opts.overlay=opts.pc=opts.locked=true}
   },
   busy:function(){return !menu.hidden},
   key:function(key){

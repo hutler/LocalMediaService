@@ -189,12 +189,12 @@ function start(usePC,at,paused){
  var opts={pc:usePC,query:'',mode:'Через ПК',locked:false};
  emit('prepare',opts);
  pc=opts.pc;offset=pc?at:0;loadingAt=at;
- $('mode').textContent=pc?opts.mode:'Оригинал';
+ $('mode').textContent=pc?opts.mode:(opts.directLabel||'Оригинал');
  $('mode').disabled=opts.locked;
  $('notice').textContent='Загрузка…';
  var url=(pc?api('stream',file)+'&t='+at.toFixed(2):api('file',file))+opts.query;
  v.onloadedmetadata=function(){if(!pc&&at)v.currentTime=at;loadingAt=null;update()};
- if(!emit('source',{url:url,paused:paused}))v.src=url;
+ if(!emit('source',{url:url,paused:paused,copy:opts.copy}))v.src=url;
  if(!paused)play();
  else {$('play').innerHTML=icon('play');hint()}
  show();update();
@@ -209,9 +209,9 @@ function openMovie(full,name,button,at,entry,infoRequest){
  player.hidden=false;$('library').hidden=true;$('play').focus();hint();
  $('play').innerHTML=icon('play');
  emit('open',entry);
- var wait=ff&&emit('waitForTracks'), viaPC=ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name);
+ var wait=ff&&emit('waitForTracks',entry), viaPC=ff&&!/\.(mp4|m4v|webm|ogv)$/i.test(name);
  if(wait){
-  $('notice').textContent='Выбор дорожек…';
+  $('notice').textContent='Подготовка видео…';
   $('mode').disabled=true;loadingAt=at||0;seek.disabled=true;pc=false;
  }else start(viaPC,at||0);
  if(ff)(infoRequest||fetchJson('info',full)).then(function(info){
@@ -225,7 +225,7 @@ function openMovie(full,name,button,at,entry,infoRequest){
   var convert=/\.(mp4|m4v)$/i.test(name)&&
    ((info.video&&info.video!=='h264')||(info.audio&&info.audio!=='aac'&&info.audio!=='mp3'));
   if(wait)start(viaPC||convert,at||0);
-  else if((!pc&&convert)||emit('needsAudio'))start(true,now());
+  else if(info.hdr||(!pc&&convert)||emit('needsAudio'))start(true,now());
  },function(){if(wait&&active===id)start(viaPC,at||0)});
 }
 function stopMovie(){
@@ -282,7 +282,7 @@ player.onmousemove=show;
 v.onclick=function(){if(player.classList.contains('quiet'))show();else toggle()};
 $('play').onclick=toggle;
 $('close').onclick=function(){history.back()};
-$('mode').onclick=function(){start(!pc,now(),v.paused&&!v.error)};
+$('mode').onclick=function(){if(!emit('switchVideoMode'))start(!pc,now(),v.paused&&!v.error)};
 seek.oninput=function(){cancelSeek();dragging=true;update();show()};
 seek.onchange=function(){dragging=false;jump(Number(seek.value))};
 $('fullscreen').onclick=function(){
