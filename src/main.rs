@@ -184,7 +184,8 @@ impl Desktop {
                     _ => "Через ПК",
                 }
             };
-            rows.push(format!("{}    ·    {}", client.ip, s.name));
+            let player = if s.exo { "    ·    ExoPlayer" } else { "" };
+            rows.push(format!("{}{player}    ·    {}", client.ip, s.name));
             rows.push(format!(
                 "{}    {} / {}",
                 if s.paused {
@@ -201,6 +202,8 @@ impl Desktop {
                 s.buffered,
                 if s.pc {
                     format!("Цель  {} с", client.target)
+                } else if s.exo {
+                    "Управляет ExoPlayer".into()
                 } else {
                     "Управляет браузер".into()
                 }

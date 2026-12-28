@@ -26,6 +26,7 @@ public final class TV extends Activity {
     private FrameLayout root;
     private Splash splash;
     private Updates updates;
+    private NativePlayer playback;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -172,7 +173,9 @@ public final class TV extends Activity {
         ready = false;
         final WebView page = new WebView(this);
         browser = page;
-        page.setBackgroundColor(DARK);
+        FrameLayout screen = new FrameLayout(this);
+        TextView message = new TextView(this);
+        page.setBackgroundColor(Color.TRANSPARENT);
         WebSettings settings = page.getSettings();
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -181,7 +184,7 @@ public final class TV extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         try {
             long code = Updates.code(getPackageManager().getPackageInfo(getPackageName(), 0));
-            settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/" + code);
+            settings.setUserAgentString(settings.getUserAgentString() + " LocalMediaTV/" + code + " LMSExo/1");
         } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
             throw new IllegalStateException(impossible);
         }
@@ -204,8 +207,12 @@ public final class TV extends Activity {
             @Override public void onReceivedError(WebView w, WebResourceRequest r, WebResourceError error) {
                 if (r.isForMainFrame()) offline(page);
             }
+            @Override public void onPageStarted(WebView w, String url, android.graphics.Bitmap icon) {
+                if (browser == page && ready) disconnect();
+            }
             @Override public void onPageFinished(WebView w, String url) {
                 if (browser != page || ready) return;
+                if (!url.equals(home) && !url.startsWith(home + "#")) { offline(page); return; }
                 page.evaluateJavascript("typeof window.mediaRemote === 'function'", ok -> {
                     if (browser != page || ready) return;
                     if (!"true".equals(ok)) {
@@ -213,6 +220,9 @@ public final class TV extends Activity {
                         return;
                     }
                     ready = true;
+                    message.setVisibility(View.GONE);
+                    playback = new NativePlayer(TV.this, page, screen, server);
+                    playback.background(!resumed);
                     page.setVisibility(View.VISIBLE);
                     page.requestFocus();
                     address = server.substring(7);
@@ -224,9 +234,7 @@ public final class TV extends Activity {
                 });
             }
         });
-        FrameLayout screen = new FrameLayout(this);
-        screen.setBackgroundColor(DARK);
-        TextView message = new TextView(this);
+        screen.setBackgroundColor(Color.BLACK);
         message.setText("Подключаемся к " + server + "…");
         message.setTextColor(MINT);
         message.setGravity(Gravity.CENTER);
@@ -286,7 +294,10 @@ public final class TV extends Activity {
         return true;
     }
 
+    private boolean resumed;
     @Override protected void onPause() {
+        resumed = false;
+        if (playback != null) playback.background(true);
         if (splash != null) splash.skip();
         if (updates != null) updates.pause();
         if (browser != null) {
@@ -296,8 +307,15 @@ public final class TV extends Activity {
         super.onPause();
     }
 
+    @Override protected void onStop() {
+        if (playback != null) playback.suspend();
+        super.onStop();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (playback != null) playback.background(false);
         if (browser != null) browser.onResume();
         if (updates != null) updates.resume();
     }
@@ -307,12 +325,18 @@ public final class TV extends Activity {
         if (updates != null) updates.result(request);
     }
 
-    private void releaseBrowser() {
+    private void disconnect() {
+        ready = false;
+        if (playback != null) playback.close();
+        playback = null;
         if (updates != null) updates.close();
         updates = null;
+    }
+
+    private void releaseBrowser() {
+        disconnect();
         WebView old = browser;
         browser = null;
-        ready = false;
         if (old != null) {
             old.stopLoading();
             if (old.getParent() instanceof FrameLayout) ((FrameLayout) old.getParent()).removeView(old);

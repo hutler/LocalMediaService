@@ -143,6 +143,10 @@ pub fn html() -> Bytes {
     let js = MODULES.iter().map(|m| m.js).collect::<Vec<_>>().join("\n");
     include_str!("../index.html")
         .replace(
+            "/* native player */",
+            include_str!("../Modules/NativePlayer.js"),
+        )
+        .replace(
             "/* catalog scripts */",
             include_str!("../Modules/Catalog.js"),
         )

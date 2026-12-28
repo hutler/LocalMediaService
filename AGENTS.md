@@ -122,7 +122,11 @@ try {
 
 ## Отдельная сборка Android TV
 
-На Windows нужны PowerShell 7, JDK 17, Android SDK Platform 35 и Build Tools 35.0.0. Проверьте `JAVA_HOME` и `ANDROID_HOME`. Сценарий `android/build.ps1` напрямую вызывает aapt2, javac, D8, zipalign и apksigner, запускает `tests/UpdateSourceTest.java` и проверяет подпись.
+На Windows нужны PowerShell 7, JDK 17, Gradle 8.11.1, Android SDK Platform 35, Platform-Tools и Build Tools 35.0.0. Проверьте `JAVA_HOME`, `ANDROID_HOME` и `gradle.bat --version`. Если Gradle вне PATH, передайте `-Gradle C:\Gradle\bin\gradle.bat`. Сценарий `android/build.ps1` запускает `tests/UpdateSourceTest.java`, собирает релиз с R8 через Gradle, подписывает его через apksigner и проверяет подпись и лимит 8 МиБ. Для первой сборки нужен доступ к Google Maven, Maven Central и Gradle Plugin Portal. Сборка сервера использует готовый APK и не требует Gradle.
+
+Код приложения расположен в `android/src/main/java`. Для проверки без ключа выполните `gradle.bat -p android assembleRelease` и `node --test tests/hdr.cjs tests/native.cjs tests/tracks.cjs`. Неподписанный APK из `android/build/outputs/apk/release` не встраивайте в сервер.
+
+В Android TV 0.2.9+ приложение передаёт странице порт WebMessage с возможностями HDR. `Modules/NativePlayer.js` связывает команды веб-плеера с `NativePlayer.java`, а `LanSource.java` читает только `/file` и `/stream` с адреса выбранного сервера. Для прямого файла позиция задаётся в миллисекундах. Для потока через ПК смещение уже есть в параметре `t`, поэтому ExoPlayer начинает с нуля. Проверьте в статистике пометку ExoPlayer, оба режима, паузу, перемотку, переход между сериями и возврат после сворачивания. Для HDR дополнительно проверьте индикатор физического телевизора.
 
 1. Для обновления увеличьте `versionCode` и измените `versionName` в `android/AndroidManifest.xml`. Сервер и клиент могут иметь разные версии.
 2. Передайте через окружение `TV_STORE_PASS` из хранилища секретов. Сценарий ожидает одинаковый пароль для ключа и хранилища. Не печатайте пароль и не помещайте ключ в репозиторий. Для обновления существующего приложения нужен исходный ключ подписи.

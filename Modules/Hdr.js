@@ -1,13 +1,14 @@
 (function(){
  var info=null,mode='auto',original=false;
  function supported(){
+  if(v.native)return v.supportsHdr(info);
   if(!window.matchMedia||!window.matchMedia('(video-dynamic-range: high)').matches)return false;
   var codec={hevc:'hvc1.2.4.L153.B0',av1:'av01.0.13M.10',vp9:'vp09.02.51.10'}[info.video];
   return !!(codec&&v.canPlayType('video/mp4; codecs="'+codec+'"'));
  }
  function change(next){
   mode=next;
-  start(true,now(),v.paused&&!v.error);
+  start(true,now(),v.paused&&(v.native||!v.error));
   return true;
  }
  modules.push({

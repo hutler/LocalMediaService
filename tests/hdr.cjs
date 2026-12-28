@@ -34,6 +34,15 @@ test('auto requires both HDR and a decoder and honors output limits', () => {
   assert.equal(player('sdr').prepare().mode, 'HDR → SDR');
 });
 
+test('TV uses native HDR capabilities and preserves pause on decoder failure', () => {
+  const {context, mod, starts, prepare} = player('auto', false);
+  context.v = {native:true, paused:true, error:true, supportsHdr: info => info.hdr === 'PQ'};
+  assert.equal(prepare().pc, false);
+  assert.equal(mod.error(), true);
+  assert.deepEqual(starts, [[true,37,true]]);
+  assert.equal(prepare().mode, 'HDR → SDR');
+});
+
 test('original can remux HEVC for sound but bitmap overlays require SDR', () => {
   const {context, prepare} = player('original', false);
   assert.equal(prepare({height:720}).pc, false);

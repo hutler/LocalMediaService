@@ -29,6 +29,7 @@
  function attach(data){
   release();
   copying=!!data.copy;
+  if(v.native){v.openNative(data,pc?target:60);return true}
   if(!pc||copying||nativeOnly||!window.MediaSource||!window.AbortController||!window.ReadableStream||
      !MediaSource.isTypeSupported||!MediaSource.isTypeSupported(mime))return false;
   var ms=new MediaSource(),state={abort:new AbortController(),url:URL.createObjectURL(ms)};
@@ -77,12 +78,16 @@
    buffered:buffered(),paused:v.paused||v.ended||!!v.error,pc:pc,input:source,output:v.videoWidth?
     (copying?'HDR ':pc?'H.264 SDR ':'')+v.videoWidth+'×'+v.videoHeight:'…',stalls:stalls,end:!!end};
   if(pc&&buffer!==null)data.buffer=buffer;
+  if(v.native)data.exo=true;
   fetch('/pulse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
    .then(function(r){if(r.ok&&!end)return r.json()})
    .then(function(next){
     if(!next||sid!==session||seq!==serial||!file)return;
     var change=profile.height!==next.height;profile=next;
-    if(data.pc)target=next.target;
+    if(data.pc&&target!==next.target){
+     target=next.target;
+     if(v.native&&pc)v.setTarget(target);
+    }
     if(change&&ff&&override===null)start(pc||!!next.height,now(),v.paused);
    }).catch(function(){});
  }

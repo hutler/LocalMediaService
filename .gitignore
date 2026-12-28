@@ -21,3 +21,6 @@ legacy/
 *.p12
 *.dpapi
 *.idsig
+android/.gradle/
+android/build/
+android/local.properties

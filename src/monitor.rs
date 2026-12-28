@@ -72,6 +72,7 @@ pub struct Pulse {
     buffer: Option<u32>,
     pub paused: bool,
     pub pc: bool,
+    pub exo: bool,
     pub input: String,
     pub output: String,
     stalls: u32,
