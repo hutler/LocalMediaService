@@ -3,6 +3,9 @@ var continuing=':resume', dirs=Object.create(null), videos=$('videos'), panel=$(
 var folderIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5q0-1 1-1h5l2.5 3H20q1 0 1 1v11q0 1-1 1H4q-1 0-1-1Z"/></svg>';
 var openedIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19 2 6q0-2 2-2h5l2.5 3H19q1 0 1 1v2"/><path d="M3 19 6 11q.3-1 1.5-1H21q1.5 0 1 1.5l-2.5 7Q19 20 18 20H4Z"/></svg>';
 function join(dir,name){return (dir?dir+'/':'')+name}
+function displayPath(full){
+ return full.replace(/^:lib:[^/]+/,function(key){return dirs[key]?dirs[key].title:key.slice(5)});
+}
 function parentDir(p){return p.slice(0,Math.max(0,p.lastIndexOf('/')))}
 function element(tag,cls,into){
  var el=document.createElement(tag);el.className=cls;into.appendChild(el);return el;
@@ -64,18 +67,27 @@ function unfold(b,open){
 function branches(dir,entries){
  var node=dirs[dir], box=dir?node.group:$('folders');
  var names=entries.filter(function(e){return e.size===null}).map(function(e){return e.name});
+ var taken=new Set(names.filter(function(name){return name.indexOf(':lib:')!==0}).map(function(name){return name.toLowerCase()}));
  // Reuse the expanded subtrees of unchanged folders on refresh.
  var stale=new Set(box.children);
  names.forEach(function(name){
   var full=join(dir,name),b=dirs[full];
+  var label=name;
+  if(name.indexOf(':lib:')===0){
+   label=name.slice(5);
+   var base=label.replace(/ \(\d+\)$/,''),n=2;
+   while(taken.has(label.toLowerCase()))label=base+' ('+(n++)+')';
+   taken.add(label.toLowerCase());
+  }
   if(b&&b.row.parentNode===box){
+   b.title=label;b.querySelector('.name').textContent=label;
    stale.delete(b.row);stale.delete(b.group);
    box.appendChild(b.row);box.appendChild(b.group);return;
   }
   var row=element('div','branch',box);
   b=element('button','folder',row);dirs[full]=b;
-  b.row=row;b.title=name;b.folderPath=full;
-  b.innerHTML=folderIcon+'<span class="name"></span>';b.lastChild.textContent=name;
+  b.row=row;b.title=label;b.folderPath=full;
+  b.innerHTML=folderIcon+'<span class="name"></span>';b.lastChild.textContent=label;
   b.count=element('small','count',b);
   b.expand=element('button','expand',row);b.expand.owner=b;
   b.expand.innerHTML='<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
@@ -132,7 +144,7 @@ function subtitle(entry){
 function addVideo(dir,entry,id,shortcut){
  var name=entry.name,full=join(dir,name),b=shortcut?document.createElement('button'):element('button','',videos);
  b.shortcut=shortcut;
- b.full=full;b.title=full;b.entry=entry;b.indexInGrid=videos.childElementCount-1;
+ b.full=full;b.title=displayPath(full);b.entry=entry;b.indexInGrid=videos.childElementCount-1;
  b.innerHTML='<div class="art">'+icon('play')+'<b></b></div><div class="info"><span class="name"></span><small></small></div>';
  var art=b.firstChild,tag=art.lastChild,label=b.querySelector('.name');
  tag.textContent=name.slice(name.lastIndexOf('.')+1).toUpperCase();
@@ -235,8 +247,8 @@ async function list(p,tree,collapse,enterGrid){
  batch=null;path=p;lastCard=null;column=0;
  if(drawer())hideTree();
  emit('directory',p);
- $('heading').title=$('heading').textContent=p===continuing?'Продолжить':p?p.split('/').pop():'Все видео';
- $('crumb').textContent=parentDir(p).split('/').join(' / ');
+ $('heading').title=$('heading').textContent=p===continuing?'Продолжить':p?displayPath(p).split('/').pop():'Все видео';
+ $('crumb').textContent=displayPath(parentDir(p)).split('/').join(' / ');
  $('back').hidden=!p;$('apk').hidden=tvApp;
  $('resume').hidden=true;$('nv').textContent='…';$('nv').classList.remove('loading');
  videos.textContent='';panel.scrollTop=0;
@@ -307,7 +319,7 @@ function updateDetails(){
  var b=detailCard,entry=b.entry,meta=entry.meta||{},mark=b.mark;
  $('movieName').textContent=entry.title||entry.name;
  $('movieMeta').textContent=[meta.hdr&&'HDR '+meta.hdr,meta.year,meta.genre,meta.duration&&clock(meta.duration),bytes(entry.size)].filter(Boolean).join(' · ');
- $('moviePath').textContent=b.full===entry.name&&!entry.title?'':b.full;
+ $('moviePath').textContent=b.full===entry.name&&!entry.title?'':displayPath(b.full);
  $('movieProgress').textContent=mark&&mark.done?'Просмотрено':mark&&mark.time?'Остановились на '+clock(mark.time):'';
  $('watch').textContent=mark&&mark.time?'▶ Продолжить':'▶ Смотреть';
  $('restart').hidden=!(mark&&mark.time);

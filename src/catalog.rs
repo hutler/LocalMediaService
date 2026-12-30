@@ -61,7 +61,12 @@ pub(crate) fn valid(part: &str) -> bool {
             .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
 }
 
-pub fn resolve(root: &Path, rel: &str, folder: bool) -> Result<PathBuf, Code> {
+pub fn resolve(
+    library: &crate::library::Library,
+    rel: &str,
+    folder: bool,
+) -> Result<PathBuf, Code> {
+    let (root, rel) = library.locate(rel).ok_or(Code::NOT_FOUND)?;
     if rel.is_empty() && folder {
         return Ok(root.to_owned());
     }
@@ -173,9 +178,14 @@ fn numeric_episode_order() {
 pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<Value>, Code> {
     let root = app.root.clone();
     let entries = tokio::task::spawn_blocking(move || {
-        let dir = resolve(&root, &q.p, true)?;
-        let mut entries: Vec<Entry> = fs::read_dir(dir)
-            .map_err(|_| Code::NOT_FOUND)?
+        let directory = resolve(&root, &q.p, true)
+            .and_then(|dir| fs::read_dir(dir).map_err(|_| Code::NOT_FOUND));
+        if directory.is_err() && (!q.p.is_empty() || root.mounts().next().is_none()) {
+            return Err(Code::NOT_FOUND);
+        }
+        let mut entries: Vec<Entry> = directory
+            .into_iter()
+            .flatten()
             .flatten()
             .filter_map(|entry| {
                 let meta = entry.metadata().ok()?;
@@ -195,7 +205,19 @@ pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<
                 })
             })
             .collect();
-        entries.sort_by_cached_key(|e| (e.size.is_some(), sort_key(&e.name)));
+        if q.p.is_empty() {
+            entries.extend(root.mounts().map(|name| Entry {
+                name: format!(":lib:{name}"),
+                size: None,
+                stamp: String::new(),
+            }));
+        }
+        entries.sort_by_cached_key(|e| {
+            (
+                e.size.is_some(),
+                sort_key(e.name.strip_prefix(":lib:").unwrap_or(&e.name)),
+            )
+        });
         Ok::<_, Code>(entries)
     })
     .await

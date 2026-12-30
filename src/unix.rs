@@ -31,7 +31,7 @@ fn choices(label: &str, id: &str, items: &[&str], selected: usize) -> Submenu {
 }
 fn menu(app: &Desktop) -> Menu {
     let running = app.server.is_some();
-    let folder = app.folder.as_ref().map_or_else(
+    let folder = app.library.first().map_or_else(
         || "Выбрать папку…".to_string(),
         |p| format!("Папка · {}", p.display()),
     );

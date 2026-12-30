@@ -1,8 +1,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#[cfg(windows)]
+mod autostart;
 mod catalog;
 mod discovery;
 mod extensions;
 mod lan;
+mod library;
 mod media;
 mod monitor;
 #[cfg(windows)]
@@ -17,6 +20,7 @@ mod windows;
 
 use crate::{
     lan::Lan,
+    library::Library,
     monitor::{BUFFERS, HEIGHTS, Profile},
     server::{Params, Server, Shared},
 };
@@ -79,14 +83,23 @@ fn error(message: &str) {
         .show();
 }
 struct Desktop {
-    folder: Option<PathBuf>,
+    library: Library,
     profile: Profile,
     server: Option<Server>,
 }
 impl Desktop {
     fn new() -> Self {
         Self {
-            folder: read_path("folder.txt").filter(|p| p.is_dir()),
+            #[cfg(windows)]
+            library: Library::load(&settings(), read_path("folder.txt")).unwrap_or_else(|e| {
+                error(&format!("Не удалось прочитать список папок.\n{e}"));
+                Library::default()
+            }),
+            #[cfg(unix)]
+            library: read_path("folder.txt")
+                .filter(|p| p.is_dir())
+                .map(Library::single)
+                .unwrap_or_default(),
             profile: Profile::load(&settings()),
             server: None,
         }
@@ -96,18 +109,19 @@ impl Desktop {
             error(&e.to_string())
         }
     }
+    #[cfg(unix)]
     fn choose(&mut self) -> bool {
         if self.server.is_some() {
             return false;
         }
         let mut picker = rfd::FileDialog::new()
             .set_title("Видео и вложенные папки будут доступны в локальной сети без пароля");
-        if let Some(folder) = &self.folder {
+        if let Some(folder) = self.library.first() {
             picker = picker.set_directory(folder)
         }
         if let Some(path) = picker.pick_folder() {
             self.save_path("folder.txt", &path);
-            self.folder = Some(path);
+            self.library = Library::single(path);
             return true;
         }
         false
@@ -125,10 +139,10 @@ impl Desktop {
         if self.server.take().is_some() {
             return;
         }
-        if self.folder.is_none() && !self.choose() {
+        if self.library.first().is_none() && !self.choose() {
             return;
         }
-        let root = self.folder.clone().unwrap();
+        let root = self.library.clone();
         let local = env::var("LOCAL_MEDIA_LOOPBACK_PORT")
             .ok()
             .and_then(|n| n.parse::<u16>().ok());
@@ -241,7 +255,7 @@ fn cli(args: &[String]) -> io::Result<()> {
         return Err(invalid());
     }
     let server = Server::start(
-        fs::canonicalize(&args[1])?,
+        Library::single(fs::canonicalize(&args[1])?),
         ffmpeg(),
         lan,
         port,
@@ -259,7 +273,8 @@ fn main() {
         .skip(1)
         .filter(|s| !s.starts_with("-psn_"))
         .collect();
-    let launch = cfg!(windows) && args == ["--start"];
+    let tray = cfg!(windows) && args == ["--start-tray"];
+    let launch = tray || (cfg!(windows) && args == ["--start"]);
     if !args.is_empty() && !launch {
         if let Err(e) = cli(&args) {
             eprintln!("{e}");
@@ -272,7 +287,7 @@ fn main() {
         return;
     }
     #[cfg(windows)]
-    windows::run(launch);
+    windows::run(launch, tray);
     #[cfg(unix)]
     unix::run();
 }

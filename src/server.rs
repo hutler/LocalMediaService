@@ -40,7 +40,7 @@ pub struct Params {
 }
 
 pub struct App {
-    pub root: PathBuf,
+    pub root: crate::library::Library,
     pub media: Media,
     pub monitor: Arc<Monitor>,
     lan: Lan,
@@ -149,13 +149,13 @@ pub struct Server {
 }
 impl Server {
     pub fn start(
-        root: PathBuf,
+        root: crate::library::Library,
         ffmpeg: Option<PathBuf>,
         lan: Lan,
         port: u16,
         profile: Profile,
     ) -> io::Result<Self> {
-        if !root.is_dir() {
+        if !root.available() {
             return Err(io::Error::other("Папка недоступна"));
         }
         let monitor = Arc::new(Monitor::new(profile));

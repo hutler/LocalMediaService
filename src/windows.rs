@@ -1,5 +1,5 @@
 // The modal dialog and all Win32 handles live on the main thread.
-use crate::{BUFFERS, Desktop, HEIGHTS, Profile};
+use crate::{BUFFERS, Desktop, HEIGHTS, Profile, autostart};
 use std::{
     cell::RefCell,
     mem::size_of,
@@ -10,7 +10,12 @@ use windows_sys::{
         Foundation::*,
         Graphics::Gdi::*,
         System::{LibraryLoader::GetModuleHandleW, ProcessStatus::*, Threading::*},
-        UI::{Input::KeyboardAndMouse::EnableWindow, Shell::*, WindowsAndMessaging::*},
+        UI::{
+            Controls::{BST_CHECKED, CheckDlgButton, IsDlgButtonChecked, SetWindowTheme},
+            Input::KeyboardAndMouse::EnableWindow,
+            Shell::*,
+            WindowsAndMessaging::*,
+        },
     },
     core::w,
 };
@@ -27,6 +32,49 @@ fn text(hwnd: HWND, id: i32, value: &str) {
     }
 }
 
+impl Desktop {
+    pub(super) fn choose(&mut self) -> bool {
+        self.edit_folders(None, false)
+    }
+
+    fn edit_folders(&mut self, index: Option<usize>, remove: bool) -> bool {
+        if self.server.is_some() {
+            return false;
+        }
+        let mut next = self.library.clone();
+        if let Some(i) = index.filter(|_| remove) {
+            next.remove(i);
+        } else {
+            let mut picker = rfd::FileDialog::new()
+                .set_title("Видео и вложенные папки будут доступны в локальной сети без пароля");
+            if let Some(path) = index
+                .and_then(|i| self.library.folders().nth(i))
+                .filter(|p| p.is_dir())
+            {
+                picker = picker.set_directory(path);
+            }
+            let selection = if index.is_some() {
+                picker.pick_folder().map(|p| vec![p])
+            } else {
+                picker.pick_folders()
+            };
+            let Some(paths) = selection else { return false };
+            for path in paths {
+                if let Err(e) = next.add(path, index) {
+                    crate::error(&e.to_string());
+                    return false;
+                }
+            }
+        }
+        if let Err(e) = next.save(&crate::settings()) {
+            crate::error(&format!("Не удалось сохранить список папок.\n{e}"));
+            return false;
+        }
+        self.library = next;
+        true
+    }
+}
+
 struct Window {
     app: Desktop,
     expanded: bool,
@@ -34,6 +82,7 @@ struct Window {
     font: HFONT,
     recreated: u32,
     in_tray: bool,
+    waiting_for_lan: u8,
     last_cpu: (u64, u64),
     nvml: Option<Nvidia>,
 }
@@ -51,7 +100,13 @@ impl Window {
             ..Default::default()
         };
         let title = self.app.server.as_ref().map_or_else(
-            || "Local Media · Остановлен".to_string(),
+            || {
+                if self.waiting_for_lan > 0 {
+                    "Local Media · Ожидание сети".to_string()
+                } else {
+                    "Local Media · Остановлен".to_string()
+                }
+            },
             |s| format!("Local Media · {}", s.url),
         );
         for (c, v) in data.szTip.iter_mut().zip(title.encode_utf16()) {
@@ -62,6 +117,7 @@ impl Window {
         ok
     }
     fn restore(&mut self, h: HWND) {
+        self.waiting_for_lan = 0;
         self.tray(h, false);
         unsafe {
             ShowWindow(h, SW_RESTORE);
@@ -102,7 +158,7 @@ impl Window {
             GetWindowRect(h, &mut bounds);
             GetClientRect(h, &mut client);
             let mut target = RECT {
-                bottom: if self.expanded { 344 } else { 244 },
+                bottom: if self.expanded { 378 } else { 282 },
                 ..Default::default()
             };
             MapDialogRect(h, &mut target);
@@ -123,6 +179,34 @@ impl Window {
             }
         }
     }
+    fn folders(&self, h: HWND, selected: usize) {
+        unsafe {
+            let list = GetDlgItem(h, 103);
+            SendMessageW(list, LB_RESETCONTENT, 0, 0);
+            let dc = GetDC(list);
+            let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
+            let mut extent = 0;
+            for (i, path) in self.app.library.folders().enumerate() {
+                let label = if i == 0 {
+                    "Основная"
+                } else {
+                    "Доп."
+                };
+                let row = wide(&format!("{label}  ·  {}", path.display()));
+                let mut size = SIZE::default();
+                GetTextExtentPoint32W(dc, row.as_ptr(), row.len() as i32 - 1, &mut size);
+                extent = extent.max(size.cx + 10);
+                SendMessageW(list, LB_ADDSTRING, 0, row.as_ptr() as isize);
+            }
+            SelectObject(dc, old);
+            ReleaseDC(list, dc);
+            let count = self.app.library.folders().count();
+            if count > 0 {
+                SendMessageW(list, LB_SETCURSEL, selected.min(count - 1), 0);
+            }
+            SendMessageW(list, LB_SETHORIZONTALEXTENT, extent as usize, 0);
+        }
+    }
     fn refresh(&mut self, h: HWND) {
         let run = self.app.server.is_some();
         text(
@@ -134,14 +218,17 @@ impl Window {
                 _ => "●  В локальной сети",
             },
         );
+        let empty = self.app.library.first().is_none();
         text(
             h,
-            103,
-            &self
-                .app
-                .folder
-                .as_ref()
-                .map_or_else(|| "Папка не выбрана".into(), |p| p.display().to_string()),
+            116,
+            if run {
+                "Для правки остановите сервер"
+            } else if empty {
+                "Добавьте папку"
+            } else {
+                ""
+            },
         );
         text(
             h,
@@ -165,7 +252,7 @@ impl Window {
             107,
             if run {
                 "Остановить сервер"
-            } else if self.app.folder.is_none() {
+            } else if empty {
                 "Выбрать папку и запустить"
             } else {
                 "Запустить сервер"
@@ -173,6 +260,9 @@ impl Window {
         );
         unsafe {
             EnableWindow(GetDlgItem(h, 104), (!run) as i32);
+            for id in [114, 115] {
+                EnableWindow(GetDlgItem(h, id), (!run && !empty) as i32);
+            }
             for id in [108, 109] {
                 EnableWindow(GetDlgItem(h, id), tool as i32);
             }
@@ -251,8 +341,18 @@ impl Window {
                 }
                 return;
             }
-            104 => {
-                self.app.choose();
+            104 | 114 | 115 if event == BN_CLICKED => {
+                let selection = unsafe { SendDlgItemMessageW(h, 103, LB_GETCURSEL, 0, 0) };
+                let index = if id == 104 {
+                    None
+                } else if selection >= 0 {
+                    Some(selection as usize)
+                } else {
+                    return;
+                };
+                if self.app.edit_folders(index, id == 115) {
+                    self.folders(h, index.unwrap_or(usize::MAX));
+                }
             }
             105 => {
                 if let Some(s) = &self.app.server {
@@ -269,7 +369,22 @@ impl Window {
                 }
             }
             106 => self.app.choose_tool(),
-            107 => self.app.toggle(),
+            107 => {
+                let empty = self.app.library.first().is_none();
+                self.app.toggle();
+                if empty {
+                    self.folders(h, 0);
+                }
+            }
+            113 if event == BN_CLICKED => {
+                let checked = unsafe { IsDlgButtonChecked(h, 113) } == BST_CHECKED;
+                if let Err(e) = autostart::set(checked) {
+                    unsafe {
+                        CheckDlgButton(h, 113, (!checked) as u32);
+                    }
+                    crate::error(&format!("Не удалось изменить автозапуск.\n{e}"));
+                }
+            }
             108 | 109 if event == CBN_SELCHANGE => {
                 let idx = |id| unsafe { SendDlgItemMessageW(h, id, CB_GETCURSEL, 0, 0) as usize };
                 if let (Some(&height), Some(&buffer)) =
@@ -345,7 +460,10 @@ impl Drop for Nvidia {
 
 unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
     // Painting can re-enter while a control is being changed.
-    if matches!(msg, WM_CTLCOLORSTATIC | WM_CTLCOLORDLG | WM_CTLCOLORLISTBOX) {
+    if matches!(
+        msg,
+        WM_CTLCOLORSTATIC | WM_CTLCOLORDLG | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN
+    ) {
         unsafe {
             let dc = wp as HDC;
             let id = GetDlgCtrlID(lp as HWND);
@@ -432,11 +550,25 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
                     }
                     SendDlgItemMessageW(h, id, CB_SETCURSEL, current.unwrap_or_default(), 0);
                 }
+                SetWindowTheme(GetDlgItem(h, 113), w!(""), w!(""));
+                CheckDlgButton(h, 113, autostart::enabled().unwrap_or(false) as u32);
+                win.folders(h, 0);
                 SetTimer(h, 1, 1000, None);
                 win.layout(h);
                 win.refresh(h);
             },
             WM_COMMAND => win.command(h, (wp & 0xffff) as i32, (wp >> 16) as u32),
+            WM_TIMER if win.waiting_for_lan > 0 => {
+                win.waiting_for_lan -= 1;
+                if win.waiting_for_lan == 0 || !crate::Lan::detect().ip.is_loopback() {
+                    win.waiting_for_lan = 0;
+                    win.app.toggle();
+                    win.tray(h, false);
+                    if win.app.server.is_none() || !win.tray(h, true) {
+                        win.restore(h);
+                    }
+                }
+            }
             WM_TIMER if !win.in_tray => win.stats(h),
             WM_SYSCOMMAND if wp as u32 & 0xfff0 == SC_MINIMIZE => {
                 if !win.tray(h, true) {
@@ -456,7 +588,8 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
                     win.tray(h, false);
                 }
                 KillTimer(h, 1);
-                EndDialog(h, 0);
+                DestroyWindow(h);
+                PostQuitMessage(0);
             },
             _ if msg == win.recreated && win.in_tray => {
                 if !win.tray(h, true) {
@@ -468,9 +601,57 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
         1
     })
 }
-pub fn run(launch: bool) {
+// A manual launch after sign-in opens the existing tray window. Isolated
+// profiles and command-line servers can still run alongside the desktop app.
+fn existing_window(tray: bool) -> bool {
+    if std::env::var_os("LOCAL_MEDIA_SETTINGS").is_some() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    unsafe {
+        let mut h = null_mut();
+        loop {
+            h = FindWindowExW(null_mut(), h, w!("#32770"), w!("Local Media"));
+            if h.is_null() {
+                return false;
+            }
+            if GetDlgItem(h, 113).is_null() {
+                continue;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, &mut pid);
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                continue;
+            }
+            let mut path = [0u16; 1024];
+            let mut len = path.len() as u32;
+            let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len);
+            CloseHandle(process);
+            if ok != 0
+                && std::path::Path::new(&String::from_utf16_lossy(&path[..len as usize])) == exe
+            {
+                if !tray {
+                    PostMessageW(h, TRAY, 0, WM_LBUTTONUP as isize);
+                }
+                return true;
+            }
+        }
+    }
+}
+
+pub fn run(launch: bool, tray: bool) {
+    if existing_window(tray) {
+        return;
+    }
     let mut app = Desktop::new();
-    if launch && app.folder.is_some() {
+    let wait = tray
+        && app.library.available()
+        && std::env::var_os("LOCAL_MEDIA_LOOPBACK_PORT").is_none()
+        && crate::Lan::detect().ip.is_loopback();
+    if launch && !wait && app.library.available() {
         app.toggle();
     }
     unsafe {
@@ -482,19 +663,38 @@ pub fn run(launch: bool) {
                 font: null_mut(),
                 recreated: RegisterWindowMessageW(w!("TaskbarCreated")),
                 in_tray: false,
+                waiting_for_lan: if wait { 60 } else { 0 },
                 last_cpu: (0, 0),
                 nvml: None,
             }))
         });
-        if DialogBoxParamW(
+        // A modeless dialog stays hidden until explicitly shown, avoiding a flash on login.
+        let h = CreateDialogParamW(
             GetModuleHandleW(null()),
             100usize as _,
             null_mut(),
             Some(dialog),
             0,
-        ) == -1
-        {
+        );
+        if h.is_null() {
             crate::error(&std::io::Error::last_os_error().to_string());
+        } else {
+            let hidden = WINDOW.with(|cell| {
+                let mut state = cell.borrow_mut();
+                let win = state.as_mut().unwrap();
+                tray && (wait || win.app.server.is_some()) && win.tray(h, true)
+            });
+            if !hidden {
+                WINDOW.with(|cell| cell.borrow_mut().as_mut().unwrap().waiting_for_lan = 0);
+                ShowWindow(h, SW_SHOW);
+            }
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                if IsDialogMessageW(h, &msg) == 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
         }
         if let Some(window) = WINDOW.with(|cell| cell.take()) {
             if !window.icon.is_null() {
