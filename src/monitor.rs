@@ -192,6 +192,8 @@ pub struct Monitor {
     changed: tokio::sync::Notify,
     #[cfg(windows)]
     power: Mutex<Option<crate::power::SystemRequired>>,
+    #[cfg(windows)]
+    browsing: Mutex<HashMap<Key, Instant>>,
 }
 
 impl Monitor {
@@ -203,6 +205,8 @@ impl Monitor {
             changed: tokio::sync::Notify::new(),
             #[cfg(windows)]
             power: Mutex::default(),
+            #[cfg(windows)]
+            browsing: Mutex::default(),
         }
     }
     pub fn config(&self) -> Profile {
@@ -261,16 +265,35 @@ impl Monitor {
         self.power.lock().unwrap().is_some()
     }
 
-    // One request for all viewers. A transcode starting without a playback
-    // heartbeat, an open catalog and a paused player do not count as watching.
+    // Catalog interactions are short leases, separate from playback and viewer counts.
+    fn activity(&self, key: Key, end: bool) {
+        let mut active = self.browsing.lock().unwrap();
+        let now = Instant::now();
+        active.retain(|_, expiry| *expiry > now);
+        if end {
+            active.remove(&key);
+        } else if active.len() < 64 || active.contains_key(&key) {
+            active.insert(key, now + Duration::from_secs(180));
+        }
+        self.changed.notify_one();
+    }
+
     fn update_sleep(&self) -> Option<Duration> {
-        let remaining = self
+        let playing = self
             .clients
             .lock()
             .unwrap()
             .values()
             .filter_map(|v| SESSION_TTL.checked_sub(v.progress?.elapsed()))
             .max();
+        let browsing = self
+            .browsing
+            .lock()
+            .unwrap()
+            .values()
+            .filter_map(|expiry| expiry.checked_duration_since(Instant::now()))
+            .max();
+        let remaining = playing.max(browsing);
         let mut request = self.power.lock().unwrap();
         if remaining.is_none() {
             *request = None;
@@ -291,6 +314,29 @@ impl Monitor {
             }
         }
     }
+}
+
+pub async fn activity(
+    State(app): State<crate::Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
+) -> Code {
+    // A cross-origin form cannot set this custom header.
+    let Some(id) = headers
+        .get("x-localmedia-activity")
+        .and_then(|v| v.to_str().ok())
+        .filter(|id| valid_id(id))
+    else {
+        return Code::BAD_REQUEST;
+    };
+    #[cfg(windows)]
+    app.monitor.activity(
+        (addr.ip(), id.to_owned()),
+        headers.contains_key("x-localmedia-end"),
+    );
+    #[cfg(not(windows))]
+    let _ = (app, addr, id);
+    Code::NO_CONTENT
 }
 
 fn valid_id(id: &str) -> bool {
@@ -412,6 +458,27 @@ pub async fn stats(
         response,
     );
     Ok(response)
+}
+
+#[cfg(windows)]
+#[test]
+fn browsing_expires_and_is_independent_per_page() {
+    let monitor = Monitor::new(Profile {
+        height: 0,
+        buffer: 15,
+    });
+    let key = |id: &str| (IpAddr::from([127, 0, 0, 1]), id.to_owned());
+    monitor.activity(key("a"), false);
+    monitor.activity(key("b"), false);
+    monitor.activity(key("a"), true);
+    assert!(monitor.snapshot().is_empty());
+    assert!(monitor.update_sleep().unwrap() > Duration::from_secs(170));
+    monitor
+        .browsing
+        .lock()
+        .unwrap()
+        .insert(key("b"), Instant::now() - Duration::from_secs(1));
+    assert!(monitor.update_sleep().is_none());
 }
 
 #[cfg(windows)]

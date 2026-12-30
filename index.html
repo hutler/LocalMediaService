@@ -133,7 +133,20 @@ function emit(event,data){
 }
 function icon(id){return '<svg><use href="#i-'+id+'"/></svg>'}
 function api(route,p){return '/'+route+'?p='+encodeURIComponent(p)}
-function fetchJson(route,p){return fetch(api(route,p)).then(function(r){if(!r.ok)throw Error();return r.json()})}
+async function fetchJson(route,p){
+ var check=window.mediaActivity&&(route==='list'||route==='info');
+ if(check){
+  var gate=route==='info'&&player.hidden?mediaActivity.ensure(true):mediaActivity.wait();
+  if(!await gate)throw Error();
+ }
+ var r,url=api(route,p);
+ try{r=await fetch(url)}
+ catch(e){
+  if(!check||!player.hidden||!await mediaActivity.ensure(true))throw e;
+  r=await fetch(url);
+ }
+ if(!r.ok)throw Error();return r.json();
+}
 // File names stay authoritative for navigation, playback, episodes and history.
 function movieLabel(el,full,entry,prefix){
  prefix=prefix||'';
@@ -271,7 +284,13 @@ function skip(seconds){
  seekTimer=setTimeout(function(){jump(pending)},220);
  update();show();
 }
-function toggle(){if(v.ended)start(pc,0);else if(v.paused)play();else v.pause()}
+async function toggle(){
+ if(!v.paused&&!v.ended){v.pause();return}
+ var id=active;
+ if(window.mediaActivity&&!await mediaActivity.ensure(true))return;
+ if(id!==active)return;
+ if(v.ended)start(pc,0);else if(v.paused)play();
+}
 v.onerror=function(){
  if(!file)return;
  if(emit('error'))return;
@@ -341,6 +360,7 @@ function playerKey(key){
 var tvApp=navigator.userAgent.indexOf(' LocalMediaTV/')!==-1;
 $('fullscreen').hidden=tvApp;
 function mediaRemote(key){
+ if(window.mediaActivity)mediaActivity.key(key);
  if(!player.hidden){
   return emit('key',key)||playerKey(key);
  }else if(!$('details').hidden)return detailsKey(key);

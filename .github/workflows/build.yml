@@ -33,7 +33,7 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup target add --toolchain stable ${{ env.TARGET }}
       - name: Test player and remote controls
-        run: node --test tests/hdr.cjs tests/native.cjs tests/tracks.cjs
+        run: node --test tests/activity.cjs tests/hdr.cjs tests/native.cjs tests/tracks.cjs
       - name: Test release build
         run: cargo +stable test --release --locked --target ${{ env.TARGET }}
       - name: Build

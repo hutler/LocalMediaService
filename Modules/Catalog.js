@@ -343,9 +343,12 @@ function dismissDetails(){
  focusCard(detailCard.shortcut||detailCard);detailCard=null;
  fill();
 }
-function watchMovie(restart){
+async function watchMovie(restart){
+ var b=detailCard;
+ if(window.mediaActivity&&!await mediaActivity.ensure(true))return;
+ if(!b||b!==detailCard)return;
  emit('startOptions');
- var b=detailCard;dismissDetails();
+ dismissDetails();
  history.replaceState({movie:b.full,dir:path},'','#play');
  openMovie(b.full,b.entry.name,b.shortcut||b,restart?0:b.mark&&b.mark.time,b.entry,b.infoRequest);
 }

@@ -83,6 +83,12 @@ const MODULES: &[Module] = &[
         ..EMPTY
     },
     Module {
+        name: "Activity",
+        js: include_str!("../Modules/Activity.js"),
+        routes: |r| r.route("/awake", post(monitor::activity)),
+        ..EMPTY
+    },
+    Module {
         name: "MonitorModule",
         js: include_str!("../Modules/MonitorModule.js"),
         routes: |r| {

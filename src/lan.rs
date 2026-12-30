@@ -12,12 +12,16 @@ use windows_sys::Win32::{
 pub struct Lan {
     pub ip: Ipv4Addr,
     prefix: u8,
+    #[cfg(windows)]
+    pub mac: Option<[u8; 6]>,
 }
 
 impl Lan {
     pub const LOCAL: Self = Self {
         ip: Ipv4Addr::LOCALHOST,
         prefix: 32,
+        #[cfg(windows)]
+        mac: None,
     };
 
     pub fn allows(self, addr: Ipv4Addr) -> bool {
@@ -100,7 +104,12 @@ impl Lan {
                     if ip.is_private() {
                         candidates.push((
                             (a.FirstGatewayAddress.is_null(), a.Ipv4Metric),
-                            Self { ip, prefix },
+                            Self {
+                                ip,
+                                prefix,
+                                mac: (a.PhysicalAddressLength == 6)
+                                    .then(|| a.PhysicalAddress[..6].try_into().unwrap()),
+                            },
                         ));
                     }
                 }
@@ -118,6 +127,8 @@ fn subnet_filter() {
     let lan = Lan {
         ip: Ipv4Addr::new(192, 168, 50, 144),
         prefix: 24,
+        #[cfg(windows)]
+        mac: None,
     };
     assert!(lan.allows(Ipv4Addr::new(192, 168, 50, 42)));
     assert!(lan.allows(Ipv4Addr::LOCALHOST));

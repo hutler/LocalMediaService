@@ -49,6 +49,16 @@ public final class UpdateSourceTest {
     }
 
     public static void main(String[] args) throws Exception {
+        byte[] packet = Wake.packet("02aAbBccddEF");
+        require(packet.length == 102);
+        for (int i = 0; i < 6; i++) require(packet[i] == -1);
+        for (int i = 6; i < 102; i += 6)
+            require(Arrays.equals(Arrays.copyOfRange(packet, i, i + 6),
+                    new byte[]{2, -86, -69, -52, -35, -17}));
+        for (String invalid : new String[]{null, "", "000000000000", "ffFFFFFFFFFF", "010203040506", "0g0000000000"})
+            require(Wake.packet(invalid) == null);
+        rejected(() -> Wake.probe("http://example.org"));
+        rejected(() -> Wake.probe("http://192.168.1.1:8080/path"));
         String other = Address.origin("192.168.1.10:8080");
         require(other != null);
         require(Discovery.automatic(Arrays.asList(other), null) == null);

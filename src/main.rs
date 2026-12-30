@@ -178,7 +178,7 @@ impl Desktop {
             .as_ref()
             .is_some_and(|server| server.monitor.preventing_sleep())
         {
-            rows.push("Автосон приостановлен на время просмотра".into());
+            rows.push("Автосон приостановлен · медиатека активна".into());
         }
         let clock = |s: f64| {
             let s = s as u64;

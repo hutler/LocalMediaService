@@ -30,7 +30,10 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
     private boolean background;
     private float aspect;
 
-    NativePlayer(Activity activity, WebView page, FrameLayout frame, String origin) {
+    private final Runnable wake;
+
+    NativePlayer(Activity activity, WebView page, FrameLayout frame, String origin, Runnable wake) {
+        this.wake = wake;
         this.origin = origin;
         this.frame = frame;
         surface = new SurfaceView(activity);
@@ -91,6 +94,10 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
             JSONObject cmd = new JSONObject(data);
             int next = cmd.getInt("id");
             String action = cmd.getString("action");
+            if (action.equals("wake")) {
+                if (!background) wake.run();
+                return;
+            }
             if (action.equals("open")) {
                 release();
                 id = next;

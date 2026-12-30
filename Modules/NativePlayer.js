@@ -16,6 +16,7 @@
   if(port)port.postMessage(JSON.stringify(cmd));
   else if(action==='open')pendingOpen=cmd;
  }
+ v.wakeServer=function(){if(port)send('wake')};
  function state(event){
   var s=JSON.parse(event.data);
   if(s.id!==id||v.error)return;

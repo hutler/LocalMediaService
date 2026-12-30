@@ -219,6 +219,20 @@ fn local_server() {
         let wait_for = |expected| {
             assert!((0..30).any(|_| blocked() == expected));
         };
+        assert!(
+            !String::from_utf8(request("HEAD", "/", "X-LocalMedia-Wake: 1\r\n"))
+                .unwrap()
+                .contains("x-localmedia-mac:")
+        );
+        let activity = |header| String::from_utf8(request("POST", "/awake", header)).unwrap();
+        assert!(activity("Content-Length: 0\r\n").starts_with("HTTP/1.1 400"));
+        assert!(
+            activity("X-LocalMedia-Activity: demo\r\nContent-Length: 0\r\n")
+                .starts_with("HTTP/1.1 204")
+        );
+        wait_for(true);
+        activity("X-LocalMedia-Activity: demo\r\nX-LocalMedia-End: 1\r\nContent-Length: 0\r\n");
+        wait_for(false);
         pulse(r#"{"id":"player","position":1}"#);
         request("HEAD", "/file?p=clip.mp4&sid=player", "");
         get("/file?p=empty.mp4&sid=player", "");

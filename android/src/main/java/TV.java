@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -23,6 +24,7 @@ public final class TV extends Activity {
     private WebView browser;
     private boolean ready;
     private Thread search;
+    private long lastWake = -5000;
     private FrameLayout root;
     private Splash splash;
     private Updates updates;
@@ -171,6 +173,8 @@ public final class TV extends Activity {
 
     private void connect(String server) {
         ready = false;
+        String saved = server.equals(Address.origin(address)) ? prefs.getString("mac", "") : "";
+        final String[] detected = {""};
         final WebView page = new WebView(this);
         browser = page;
         FrameLayout screen = new FrameLayout(this);
@@ -221,13 +225,15 @@ public final class TV extends Activity {
                     }
                     ready = true;
                     message.setVisibility(View.GONE);
-                    playback = new NativePlayer(TV.this, page, screen, server);
+                    playback = new NativePlayer(TV.this, page, screen, server, () -> {
+                        if (ready && resumed && browser == page) wake(detected[0]);
+                    });
                     playback.background(!resumed);
                     page.setVisibility(View.VISIBLE);
                     page.requestFocus();
                     address = server.substring(7);
                     if (!address.contains(":")) address += ":80";
-                    prefs.edit().putString("address", address).apply();
+                    prefs.edit().putString("address", address).putString("mac", detected[0]).apply();
                     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     updates = new Updates(TV.this, page, server);
                     if (splash != null) splash.finish();
@@ -243,8 +249,44 @@ public final class TV extends Activity {
         page.setVisibility(View.INVISIBLE);
         screen.addView(page);
         present(screen);
-        page.loadUrl(home);
-        page.postDelayed(() -> { if (!ready) offline(page); }, 12000);
+        search = new Thread(() -> {
+            Thread worker = Thread.currentThread();
+            boolean known = Wake.packet(saved) != null;
+            long deadline = SystemClock.elapsedRealtime() + (known ? 45000 : 10000);
+            while (!worker.isInterrupted()) {
+                try {
+                    String mac = Wake.probe(server);
+                    runOnUiThread(() -> {
+                        if (search != worker || browser != page) return;
+                        search = null;
+                        detected[0] = mac;
+                        page.loadUrl(home);
+                        page.postDelayed(() -> { if (!ready) offline(page); }, 12000);
+                    });
+                    return;
+                } catch (java.io.IOException | SecurityException unavailable) {
+                    if (SystemClock.elapsedRealtime() >= deadline) break;
+                    runOnUiThread(() -> {
+                        if (search != worker || browser != page || !resumed) return;
+                        if (splash != null) splash.finish();
+                        message.setText((known ? "Пробуждаем ПК…" : "Повторяем подключение…")
+                                + "\nНазад — отменить");
+                        if (known) wake(saved);
+                    });
+                    try { Thread.sleep(2000); }
+                    catch (InterruptedException cancelled) { return; }
+                }
+            }
+            offline(page);
+        }, "LMS-connect");
+        search.start();
+    }
+
+    private void wake(String mac) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastWake < 5000 || mac.isEmpty()) return;
+        lastWake = now;
+        new Thread(() -> Wake.send(mac), "LMS-wake").start();
     }
 
     private void offline(WebView page) {
@@ -301,7 +343,7 @@ public final class TV extends Activity {
         if (splash != null) splash.skip();
         if (updates != null) updates.pause();
         if (browser != null) {
-            browser.evaluateJavascript("if(window.savePlayback)savePlayback();var movie=document.querySelector('video');if(movie)movie.pause()", null);
+            browser.evaluateJavascript("if(window.mediaActivity)mediaActivity.visible(false);if(window.savePlayback)savePlayback();var movie=document.querySelector('video');if(movie)movie.pause()", null);
             browser.onPause();
         }
         super.onPause();
@@ -316,7 +358,10 @@ public final class TV extends Activity {
         super.onResume();
         resumed = true;
         if (playback != null) playback.background(false);
-        if (browser != null) browser.onResume();
+        if (browser != null) {
+            browser.onResume();
+            if (ready) browser.evaluateJavascript("if(window.mediaActivity)mediaActivity.visible(true)", null);
+        }
         if (updates != null) updates.resume();
     }
 

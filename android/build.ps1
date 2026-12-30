@@ -21,7 +21,7 @@ try {
     try {
         Remove-Item Env:TV_STORE_PASS
         Invoke-BuildTool "$bin/javac.exe" @('--release','8','-encoding','UTF-8','-d',"$work/tests",
-            "$src/Address.java","$src/Discovery.java","$src/UpdateSource.java","$PSScriptRoot/../tests/UpdateSourceTest.java")
+            "$src/Address.java","$src/Discovery.java","$src/Wake.java","$src/UpdateSource.java","$PSScriptRoot/../tests/UpdateSourceTest.java")
         Invoke-BuildTool "$bin/java.exe" @('-classpath',"$work/tests",'com.github.hutler.localmediatv.UpdateSourceTest')
         Invoke-BuildTool $Gradle @('-p',$PSScriptRoot,'--console=plain','--max-workers=4','assembleRelease')
     } finally {

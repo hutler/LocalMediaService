@@ -29,6 +29,13 @@ test('older TV and browser keep their media element', () => {
   for (const ua of ['Chrome', 'Android LocalMediaTV/6']) assert.ok(tv(ua).v.browser);
 });
 
+test('wake only signals the native app, without a destination or media URL', () => {
+  const {v, connect, messages} = tv('Android LocalMediaTV/8 LMSExo/1');
+  connect();
+  v.wakeServer();
+  assert.deepEqual(messages,[{id:0,action:'wake'}]);
+});
+
 test('native events drive timeline, buffer, remote and a single episode completion', () => {
   const {v, connect, state, events, messages, classes} = tv();
   v.openNative({url:'/file?p=a',at:12}, 60);

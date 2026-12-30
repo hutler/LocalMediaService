@@ -70,7 +70,20 @@ async fn check(
     {
         return Code::FORBIDDEN.into_response();
     }
+    #[cfg(windows)]
+    let wake = req.method() == axum::http::Method::HEAD
+        && req.uri().path() == "/"
+        && req
+            .headers()
+            .get("x-localmedia-wake")
+            .is_some_and(|v| v == "1");
     let mut res = next.run(req).await;
+    #[cfg(windows)]
+    if wake && let Some(mac) = app.lan.mac {
+        let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+        res.headers_mut()
+            .insert("x-localmedia-mac", HeaderValue::from_str(&hex).unwrap());
+    }
     for (name, value) in [
         ("cache-control", "no-store"),
         ("cross-origin-resource-policy", "same-origin"),
