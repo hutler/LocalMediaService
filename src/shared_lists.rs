@@ -108,6 +108,18 @@ fn shared_recipes_stay_in_the_original_library() {
     assert_eq!(loaded[0].items, ["episode.mp4"]);
     let json = serde_json::to_value(summaries(&lib, loaded.clone())).unwrap();
     assert_eq!(json[0]["dir"], "Shows");
+    #[cfg(windows)]
+    {
+        let canonical = Library::single(fs::canonicalize(&base).unwrap());
+        let alias = base
+            .parent()
+            .unwrap()
+            .join(base.file_name().unwrap().to_ascii_uppercase());
+        assert_eq!(
+            canonical.catalog_dir(&alias.join("Shows")).as_deref(),
+            Some("Shows")
+        );
+    }
     assert!(json[0].get("folder").is_none());
     assert!(lib.catalog_dir(&folder.join("..")).is_none());
     assert!(summaries(&Library::single(base.join("different")), loaded.clone()).is_empty());

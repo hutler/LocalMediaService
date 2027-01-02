@@ -25,21 +25,30 @@ impl Library {
     // Resolve the original source again after a root is removed or reordered.
     // Never let an old playlist silently switch to a different mounted folder.
     pub fn catalog_dir(&self, path: &Path) -> Option<String> {
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        {
+            return None;
+        }
         for (i, root) in self.0.iter().enumerate() {
-            // --local canonicalizes the root. The Windows picker stores normal paths.
+            let tail = path.strip_prefix(&root.path).ok();
+            // The picker and --local can spell the same Windows directory with
+            // different case, an 8.3 alias or a verbatim prefix. Resolve only
+            // the root so catalog::resolve still checks every child for links.
             #[cfg(windows)]
-            let prefix = root
-                .path
-                .to_str()
-                .and_then(|s| s.strip_prefix(r"\\?\"))
-                .map(|s| match s.strip_prefix(r"UNC\") {
-                    Some(network) => PathBuf::from(format!(r"\\{network}")),
-                    None => PathBuf::from(s),
-                });
-            let tail = path.strip_prefix(&root.path);
-            #[cfg(windows)]
-            let tail = tail.or_else(|e| path.strip_prefix(prefix.as_ref().ok_or(e)?));
-            let Ok(tail) = tail else {
+            let tail = tail.or_else(|| {
+                let prefix: PathBuf = path
+                    .components()
+                    .take(root.path.components().count())
+                    .collect();
+                if fs::canonicalize(&prefix).ok()? != fs::canonicalize(&root.path).ok()? {
+                    return None;
+                }
+                path.strip_prefix(prefix).ok()
+            });
+            let Some(tail) = tail else {
                 continue;
             };
             let mut parts = Vec::new();
