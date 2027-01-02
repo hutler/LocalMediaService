@@ -73,7 +73,7 @@ window.mediaActivity=(function(){
  window.addEventListener('pagehide',function(){focus(false)});
  window.addEventListener('pageshow',function(){focus(!document.hidden)});
  ['pointerdown','click','wheel'].forEach(function(e){document.addEventListener(e,interact,true)});
- v.addEventListener('playing',release);
+ onMedia('playing',release);
  modules.push({returned:interact});
  interact();
  return {

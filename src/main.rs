@@ -11,6 +11,7 @@ mod monitor;
 #[cfg(windows)]
 mod power;
 mod server;
+mod shared_lists;
 mod sidecar;
 mod tracks;
 #[cfg(unix)]

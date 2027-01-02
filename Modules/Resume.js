@@ -65,10 +65,10 @@
   bookmark(mark&&!mark.done?mark:{file:full,time:0,stamp:next.stamp,size:next.size});
  }
  window.savePlayback=save;
- v.addEventListener('playing',function(){playing=true;save()});
- v.addEventListener('timeupdate',function(){if(Date.now()-lastWrite>=3000)save()});
- v.addEventListener('pause',save);
- v.addEventListener('seeked',save);
+ onMedia('playing',function(){playing=true;save()});
+ onMedia('timeupdate',function(){if(Date.now()-lastWrite>=3000)save()});
+ onMedia('pause',save);
+ onMedia('seeked',save);
  window.addEventListener('pagehide',save);
  document.addEventListener('visibilitychange',function(){if(document.hidden)save()});
 

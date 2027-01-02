@@ -224,12 +224,15 @@ pub struct PlaylistQuery {
     p: String,
     #[serde(default)]
     recursive: bool,
+    shared: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct Playlist {
     folders: Vec<(String, Vec<Entry>)>,
     skipped: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    preferred: Vec<String>,
 }
 
 // Keep paths relative and recheck each folder, including mounted libraries.
@@ -242,43 +245,102 @@ pub async fn playlist(
     let permit = SCANS.try_acquire().map_err(|_| Code::TOO_MANY_REQUESTS)?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let mut result = Playlist {
-            folders: Vec::new(),
-            skipped: 0,
+        let recipe = if let Some(name) = q.shared {
+            Some(crate::shared_lists::find(&app.root, &name, &q.p)?)
+        } else {
+            None
         };
-        let mut dirs = std::collections::VecDeque::from([q.p]);
-        let mut count = 0;
-        while let Some(dir) = dirs.pop_front() {
-            let mut entries = match directory_entries(&app.root, &dir) {
-                Ok(items) => items,
-                Err(code) if count == 0 => return Err(code),
-                Err(_) => {
-                    result.skipped += 1;
-                    continue;
+        let mut result = collect(&app.root, q.p.clone(), q.recursive, recipe.is_some())?;
+        if let Some(recipe) = recipe {
+            let path = |item: &str| {
+                if q.p.is_empty() {
+                    item.to_owned()
+                } else {
+                    format!("{}/{item}", q.p)
                 }
             };
-            count += entries.len();
-            if count > 100_000 {
-                return Err(Code::PAYLOAD_TOO_LARGE);
+            let excluded: std::collections::HashSet<_> =
+                recipe.excluded.iter().map(|p| path(p)).collect();
+            for (dir, items) in &mut result.folders {
+                items.retain(|entry| !excluded.contains(&join(dir, &entry.name)));
             }
-            if q.recursive {
-                for e in entries.iter().filter(|e| e.size.is_none()) {
-                    dirs.push_back(if dir.is_empty() {
-                        e.name.clone()
-                    } else {
-                        format!("{dir}/{}", e.name)
-                    });
-                }
-            }
-            entries.retain(|e| e.size.is_some());
-            if !entries.is_empty() {
-                result.folders.push((dir, entries))
+            if !recipe.items.is_empty() {
+                let available: std::collections::HashSet<_> = result.paths().collect();
+                result.preferred = recipe
+                    .items
+                    .iter()
+                    .map(|p| path(p))
+                    .filter(|p| available.contains(p))
+                    .collect();
             }
         }
         Ok(Json(result))
     })
     .await
     .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+impl Playlist {
+    fn paths(&self) -> impl Iterator<Item = String> + '_ {
+        self.folders
+            .iter()
+            .flat_map(|(dir, items)| items.iter().map(move |e| join(dir, &e.name)))
+    }
+}
+#[cfg(windows)]
+pub fn preview(dir: PathBuf, recursive: bool) -> Result<Vec<String>, Code> {
+    let root = crate::library::Library::single(dir);
+    Ok(collect(&root, String::new(), recursive, true)?
+        .paths()
+        .collect())
+}
+fn collect(
+    root: &crate::library::Library,
+    folder: String,
+    recursive: bool,
+    single_root: bool,
+) -> Result<Playlist, Code> {
+    let mut result = Playlist {
+        preferred: Vec::new(),
+        folders: Vec::new(),
+        skipped: 0,
+    };
+    let mut dirs = std::collections::VecDeque::from([folder]);
+    let mut count = 0;
+    while let Some(dir) = dirs.pop_front() {
+        let mut entries = match directory_entries(root, &dir) {
+            Ok(items) => items,
+            Err(code) if count == 0 => return Err(code),
+            Err(_) => {
+                result.skipped += 1;
+                continue;
+            }
+        };
+        count += entries.len();
+        if count > 100_000 {
+            return Err(Code::PAYLOAD_TOO_LARGE);
+        }
+        if recursive {
+            for e in entries.iter().filter(|e| e.size.is_none()) {
+                if single_root && e.name.starts_with(":lib:") {
+                    continue;
+                }
+                dirs.push_back(join(&dir, &e.name));
+            }
+        }
+        entries.retain(|e| e.size.is_some());
+        if !entries.is_empty() {
+            result.folders.push((dir, entries))
+        }
+    }
+    Ok(result)
 }
 
 pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<Value>, Code> {

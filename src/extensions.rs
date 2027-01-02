@@ -64,10 +64,15 @@ const MODULES: &[Module] = &[
         js: concat!(
             include_str!("../Modules/Queue.js"),
             "\n",
+            include_str!("../Modules/Crossfade.js"),
+            "\n",
             include_str!("../Modules/Playlist.js")
         ),
         css: include_str!("../Modules/Playlist.css"),
-        routes: |r| r.route("/playlist", get(crate::catalog::playlist)),
+        routes: |r| {
+            r.route("/playlist", get(crate::catalog::playlist))
+                .route("/playlists", get(crate::shared_lists::index))
+        },
         ..EMPTY
     },
     Module {

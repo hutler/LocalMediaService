@@ -29,6 +29,24 @@ test('older TV and browser keep their media element', () => {
   for (const ua of ['Chrome', 'Android LocalMediaTV/6']) assert.ok(tv(ua).v.browser);
 });
 
+test('playlist overlap detaches the old timeline only on supported TVs', () => {
+  assert.equal(tv('Android LocalMediaTV/9 LMSExo/1').v.handoff, undefined);
+  const {v, connect, state, events, messages} = tv('Android LocalMediaTV/10 LMSExo/1');
+  connect();
+  v.openNative({url:'/file?p=a',at:0}, 60);
+  state({});
+  v.handoff({left:1.75, single:false});
+  assert.deepEqual(messages.at(-1), {action:'tail',id:1,ms:1750,single:false});
+  state({ended:true});
+  v.openNative({url:'/file?p=b',at:0}, 60);
+  state({ended:true});
+  state({id:messages.at(-1).id,position:500});
+  assert.equal(v.currentTime, .5);
+  assert.ok(!events.includes('ended'));
+  v.handoff({left:2, single:true});
+  assert.equal(messages.at(-1).single, true);
+});
+
 test('wake only signals the native app, without a destination or media URL', () => {
   const {v, connect, messages} = tv('Android LocalMediaTV/8 LMSExo/1');
   connect();

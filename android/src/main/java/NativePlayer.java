@@ -39,6 +39,11 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
         surface = new SurfaceView(activity);
         surface.setVisibility(View.GONE);
         frame.addView(surface, 0);
+        shade = new View(activity);
+        shade.setBackgroundColor(android.graphics.Color.BLACK);
+        shade.setVisibility(View.GONE);
+        frame.addView(shade, 1);
+        lowMemory = activity.getSystemService(android.app.ActivityManager.class).isLowRamDevice();
         frame.addOnLayoutChangeListener(layout);
         WebMessagePort[] ports = page.createWebMessageChannel();
         channel = ports[0];
@@ -99,36 +104,37 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
                 return;
             }
             if (action.equals("open")) {
-                release();
                 id = next;
-                String path = cmd.getString("url");
-                if (!path.startsWith("/file?p=") && !path.startsWith("/stream?p=")) {
-                    failure();
-                    return;
+                if (tail != null && incoming == null) {
+                    incoming = cmd;
+                    if (!single) {
+                        tail.setAudioAttributes(AudioAttributes.DEFAULT, false);
+                        open(cmd, true);
+                    }
+                } else {
+                    release();
+                    open(cmd, false);
                 }
-                buffer = new Buffer(cmd.optInt("target", 15));
-                surface.setVisibility(View.VISIBLE);
-                player = new ExoPlayer.Builder(frame.getContext()).setLoadControl(buffer).build();
-                player.setAudioAttributes(AudioAttributes.DEFAULT, true);
-                player.setHandleAudioBecomingNoisy(true);
-                player.setVideoSurfaceView(surface);
-                player.addListener(this);
-                ProgressiveMediaSource source = new ProgressiveMediaSource.Factory(() -> new LanSource(origin))
-                    .createMediaSource(MediaItem.fromUri(origin + path));
-                player.setMediaSource(source, position(cmd));
-                player.prepare();
-                player.setPlayWhenReady(!background && !cmd.optBoolean("paused"));
+            } else if (next == id && action.equals("stop")) {
+                release();
+            } else if (next == id && action.equals("tail")) {
+                beginTail(cmd);
+            } else if (next == id && player == null && incoming != null) {
+                if (action.equals("pause") || action.equals("play")) {
+                    incoming.put("paused", action.equals("pause"));
+                    if (tail != null && action.equals("pause")) tail.pause();
+                }
             } else if (next == id && player != null) {
                 switch (action) {
                     case "play": if (!background) player.play(); break;
-                    case "pause": player.pause(); break;
+                    case "pause": finishBlend(); player.pause(); break;
                     case "seek":
+                        finishBlend();
                         if (player.getPlaybackState() == Player.STATE_READY && !player.isCurrentMediaItemSeekable())
                             failure();
                         else player.seekTo(position(cmd));
                         break;
                     case "buffer": buffer.set(cmd.getInt("target")); break;
-                    case "stop": release(); break;
                 }
             }
         } catch (JSONException ignored) {
@@ -154,13 +160,14 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
         if (aspect <= 0 || w == 0 || h == 0) return;
         if (w > h * aspect) w = Math.round(h * aspect);
         else h = Math.round(w / aspect);
-        ViewGroup.LayoutParams current = surface.getLayoutParams();
+        View output = texture != null ? texture : surface;
+        ViewGroup.LayoutParams current = output.getLayoutParams();
         if (current.width != w || current.height != h)
-            surface.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+            output.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
     }
 
     @Override public void onEvents(Player sender, Player.Events events) {
-        if (sender != player) return;
+        if (sender != player || (events.size() == 1 && events.contains(Player.EVENT_VOLUME_CHANGED))) return;
         if (player.getPlayerError() != null) { failure(); return; }
         if (player.getPlaybackState() == Player.STATE_READY) {
             Tracks tracks = player.getCurrentTracks();
@@ -196,6 +203,23 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
     }
 
     private void failure() {
+        if (incoming != null && !single) {
+            // Some TVs advertise two decoders but fail to allocate the second.
+            // Free both and retry the same item on the primary surface only.
+            single = lowMemory = true;
+            JSONObject retry = incoming;
+            handler.post(() -> {
+                if (incoming != retry) return;
+                handler.removeCallbacks(blend);
+                releaseCurrent();
+                dropTail();
+                started = 0;
+                shade(1);
+                try { open(retry, true); handler.post(blend); }
+                catch (JSONException | RuntimeException e) { failure(); }
+            });
+            return;
+        }
         channel.postMessage(new WebMessage("{\"id\":" + id + ",\"error\":true}"));
         // Do not release a decoder reentrantly while ExoPlayer is notifying listeners.
         ExoPlayer failed = player;
@@ -204,7 +228,10 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
 
     void background(boolean value) {
         background = value;
-        if (value && player != null) player.pause();
+        if (value) {
+            if (player != null) { finishBlend(); player.pause(); }
+            if (tail != null) tail.pause();
+        }
     }
 
     void suspend() {
@@ -214,20 +241,157 @@ final class NativePlayer extends WebMessagePort.WebMessageCallback implements Pl
         release();
     }
 
-    private void release() {
-        handler.removeCallbacksAndMessages(null);
+    // The outgoing player is detached from the web timeline but keeps rendering
+    // until the new decoder produces frames. Only one outgoing tail can exist.
+    private ExoPlayer tail;
+    private FrameLayout layer, oldLayer;
+    private TextureView texture;
+    private final View shade;
+    private long deadline, window, started;
+    private boolean single, lowMemory;
+    private JSONObject incoming;
+    private final Runnable blend = this::blendFrame;
+
+    private void beginTail(JSONObject cmd) {
+        finishBlend();
+        if (player == null || background) { release(); return; }
+        handler.removeCallbacks(tick);
+        tail = player;
+        tail.removeListener(this);
+        player = null;
+        oldLayer = layer;
+        texture = null;
+        layer = null;
+        window = Math.max(100, Math.min(5000, cmd.optLong("ms")));
+        deadline = android.os.SystemClock.elapsedRealtime() + window;
+        single = lowMemory || cmd.optBoolean("single") || !frame.isHardwareAccelerated();
+        started = 0;
+        handler.post(blend);
+    }
+
+    private void dropTail() {
+        if (tail == null) return;
+        tail.release();
+        tail = null;
+        if (oldLayer != null) frame.removeView(oldLayer);
+        else surface.setVisibility(View.GONE);
+        oldLayer = null;
+    }
+
+    private void finishBlend() {
+        handler.removeCallbacks(blend);
+        incoming = null;
+        dropTail();
+        if (layer != null) layer.setAlpha(1);
+        if (player != null && player.getVolume() != 1f) player.setVolume(1);
+        shade.setVisibility(View.GONE);
+    }
+
+    private void shade(float amount) {
+        shade.setAlpha(amount);
+        shade.setVisibility(amount > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void blendFrame() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (tail != null) {
+            long left = Math.max(0, deadline - now);
+            if (tail.getPlaybackState() == Player.STATE_ENDED) left = 0;
+            if (single || player == null || !player.isPlaying()) {
+                // A slow decoder or a single-decoder TV gets a short dip to black.
+                float out = Math.min(1f, (float) left / Math.min(550L, window));
+                tail.setVolume(out);
+                shade(1 - out);
+                if (left == 0) {
+                    dropTail();
+                    started = 0;
+                    if (single && incoming != null) {
+                        try { open(incoming, true); }
+                        catch (JSONException | RuntimeException e) { failure(); return; }
+                    }
+                    if (incoming == null) { finishBlend(); return; }
+                }
+            } else {
+                if (started == 0) {
+                    started = now;
+                    android.util.Log.i("LMS", "Playlist overlap started");
+                }
+                float t = Math.min(1f, (float)(now - started) / Math.max(1L,deadline - started));
+                if (left == 0) t = 1;
+                shade(0);
+                layer.setAlpha(t);
+                player.setVolume(t);
+                tail.setVolume(1 - t);
+                if (t >= 1) { finishBlend(); return; }
+            }
+        } else if (player != null && player.isPlaying()) {
+            if (started == 0) started = now;
+            float t = Math.min(1f, (now - started) / 400f);
+            if (layer != null) layer.setAlpha(1);
+            shade(1 - t);
+            player.setVolume(t);
+            if (t >= 1) { finishBlend(); return; }
+        } else if (now > deadline + 10000) { finishBlend(); return; }
+        handler.postDelayed(blend, 16);
+    }
+
+    private void open(JSONObject cmd, boolean fading) throws JSONException {
+        String path = cmd.getString("url");
+        if (!path.startsWith("/file?p=") && !path.startsWith("/stream?p=")) {
+            failure();
+            return;
+        }
+        buffer = new Buffer(cmd.optInt("target", 15));
+        aspect = 0;
+        player = new ExoPlayer.Builder(frame.getContext()).setLoadControl(buffer).build();
+        if (fading) player.setVolume(0);
+        player.setAudioAttributes(AudioAttributes.DEFAULT, true);
+        player.setHandleAudioBecomingNoisy(true);
+        if (tail != null) {
+            layer = new FrameLayout(frame.getContext());
+            layer.setBackgroundColor(android.graphics.Color.BLACK);
+            layer.setAlpha(0);
+            texture = new TextureView(frame.getContext());
+            layer.addView(texture);
+            frame.addView(layer, frame.indexOfChild(shade));
+            player.setVideoTextureView(texture);
+        } else {
+            surface.setVisibility(View.VISIBLE);
+            player.setVideoSurfaceView(surface);
+        }
+        player.addListener(this);
+        ProgressiveMediaSource source = new ProgressiveMediaSource.Factory(() -> new LanSource(origin))
+            .createMediaSource(MediaItem.fromUri(origin + path));
+        player.setMediaSource(source, position(cmd));
+        player.prepare();
+        player.setPlayWhenReady(!background && !cmd.optBoolean("paused"));
+    }
+
+    private void releaseCurrent() {
+        handler.removeCallbacks(tick);
         if (player != null) {
             player.removeListener(this);
             player.release();
             player = null;
         }
-        surface.setVisibility(View.GONE);
+        if (layer != null) {
+            frame.removeView(layer);
+            layer = null;
+            texture = null;
+        } else if (tail == null) surface.setVisibility(View.GONE);
+    }
+
+    private void release() {
+        handler.removeCallbacksAndMessages(null);
+        finishBlend();
+        releaseCurrent();
     }
 
     void close() {
         release();
         frame.removeOnLayoutChangeListener(layout);
         frame.removeView(surface);
+        frame.removeView(shade);
         channel.close();
     }
 }

@@ -97,9 +97,9 @@
     if(change&&ff&&override===null)start(pc||!!next.height,now(),v.paused);
    }).catch(function(){});
  }
- v.addEventListener('playing',function(){playing=true;report(false)});
- v.addEventListener('pause',function(){report(false)});
- v.addEventListener('waiting',function(){
+ onMedia('playing',function(){playing=true;report(false)});
+ onMedia('pause',function(){report(false)});
+ onMedia('waiting',function(){
   if(playing&&!v.seeking&&!v.paused){stalls++;playing=false}
  });
  modules.push({

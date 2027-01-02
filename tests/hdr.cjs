@@ -70,7 +70,7 @@ test('statistics follow the active stream, including remux, fallback and episode
     addEventListener(){}, openNative(){}};
   let state;
   const ctx = {
-    v, modules:[], file:'episode.mkv', ff:true, pc:false, duration:90, loadingAt:null,
+    v, modules:[], onMedia(){}, file:'episode.mkv', ff:true, pc:false, duration:90, loadingAt:null,
     now:()=>12, emit(){}, $:()=>({}), setInterval(){}, clearInterval(){},
     fetch:(_,req)=>{state=JSON.parse(req.body);return Promise.resolve({ok:false})}
   };

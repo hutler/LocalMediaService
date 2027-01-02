@@ -14,7 +14,7 @@ test('audio choices follow the film or series, independent of track order', () =
   const context = vm.createContext({
     document: { createElement: element }, player: element(), v: element(),
     $: id => id === 'initialAudio' ? audio : element(),
-    modules: [],
+    modules: [],onMedia() {},
     localStorage: {
       getItem: key => storage.get(key) || null,
       setItem: (key, value) => storage.set(key, value),

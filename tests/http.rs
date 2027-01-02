@@ -140,13 +140,37 @@ fn local_server() {
     assert!(raw("/mascot.webp", "").ends_with(include_bytes!(
         "../android/res/drawable-xxxhdpi/mascot.webp"
     )));
-    let queue = |url| {
+    let queue = |url: &str| {
         let response = get(url, "");
         assert!(response.starts_with("HTTP/1.1 200"));
         serde_json::from_str::<serde_json::Value>(response.split_once("\r\n\r\n").unwrap().1)
             .unwrap()
     };
     let folder = "/playlist?p=%D0%92%D0%B8%D0%B4%D0%B5%D0%BE";
+    assert_eq!(queue("/playlists"), serde_json::json!([]));
+    let recipe = serde_json::json!([{
+        "name":"Test","folder":_fixture.1.join("Видео"),"order":"custom","repeat":"all",
+        "recursive":true,"watched":true,"items":["Season/3.webm","missing.mp4","2.mkv"],"excluded":["10.mkv"]
+    }]);
+    let stored = _fixture.1.join("playlists.json");
+    fs::write(&stored, serde_json::to_vec(&recipe).unwrap()).unwrap();
+    let shared = queue("/playlists");
+    assert_eq!(shared[0]["dir"], "Видео");
+    assert!(shared[0].get("folder").is_none());
+    assert!(shared[0].get("items").is_none());
+    let ordered = queue(&format!("{folder}&recursive=true&shared=Test"));
+    assert_eq!(ordered["folders"][0][1].as_array().unwrap().len(), 1);
+    assert_eq!(
+        ordered["preferred"],
+        serde_json::json!(["Видео/Season/3.webm", "Видео/2.mkv"])
+    );
+    assert!(get("/playlist?p=&shared=Test", "").starts_with("HTTP/1.1 404"));
+    assert!(
+        String::from_utf8_lossy(&request("POST", "/playlists", "Content-Length: 0\r\n"))
+            .starts_with("HTTP/1.1 405")
+    );
+    fs::remove_file(stored).unwrap();
+    assert_eq!(queue("/playlists"), serde_json::json!([]));
     let flat = queue(folder);
     assert_eq!(flat["folders"].as_array().unwrap().len(), 1);
     assert_eq!(flat["folders"][0][1].as_array().unwrap().len(), 2);

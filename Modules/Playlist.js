@@ -1,6 +1,7 @@
 (function(){
  var Q=PlaylistQueue,ns='local-media.playlists.',cache=Object.create(null),volatile=false;
  var orders={normal:'По порядку',reverse:'В обратном порядке',shuffle:'Перемешать',random:'Случайный',new:'Сначала новые',old:'Сначала старые',custom:'Свой порядок'};
+ var fades={'0':'Выключен','1':'1 секунда','2':'2 секунды','3':'3 секунды','5':'5 секунд'};
  var repeats={off:'Выключен',all:'Весь список',one:'Один ролик'};
  var logo='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h17M3 11h10M3 17h7"/><path d="M16 12v9l6-4.5Z" fill="currentColor"/></svg>';
  var create=element('button','pill',document.querySelector('header'));
@@ -39,7 +40,8 @@
  function count(q){return q.items.length+' видео'}
  function listIds(){return read('names',[])}
  function remember(q){
-  var prefs={order:q.order,repeat:q.repeat,watched:q.watched,recursive:q.recursive};
+  if(q.sharedName)return;
+  var prefs={order:q.order,repeat:q.repeat,fade:q.fade,watched:q.watched,recursive:q.recursive};
   if(q.order==='custom')prefs.items=q.items;
   write('folder/'+q.dir,prefs);
  }
@@ -51,6 +53,7 @@
  }
  function stored(){
   var q=read('queue'),c=read('cursor');
+  if(q&&!q.fade)q.fade='2';
   return q&&c&&q.items[c.index]&&q.token===c.token?{q:q,c:c}:null;
  }
  function row(into,title,value,click){
@@ -122,6 +125,44 @@
   };
   return b;
  }
+ var shared=[],reading=false;
+ function drawShared(block){
+  var focused=document.activeElement,wasHere=block.contains(focused);
+  var into=block.parentNode;
+  block.textContent='';
+  if(shared.length)element('h3','plCaption',block).textContent='С сервера';
+  var replacement;
+  shared.forEach(function(r){
+   var b=row(block,r.name,'›',function(){
+    var q=Object.assign(Q.defaults(r.dir),r,{sharedName:r.name});
+    configure(q,false);
+   });
+   b.dataset.shared=r.name;
+   element('small','name',b).textContent=orders[r.order]+' · '+(r.recursive?'С подпапками':'Только эта папка')+' · '+repeats[r.repeat];
+   if(wasHere&&focused.dataset.shared===r.name)replacement=b;
+  });
+  if(wasHere)focus(replacement||into.querySelector('button'));
+ }
+ // Poll only while a shelf is visible. This request never renews the sleep lease.
+ async function syncShared(){
+  if(reading||document.hidden||!player.hidden)return;
+  var host=document.querySelector('.plBody .plShared')||document.querySelector('#bladePlaylists:not([hidden]) .plShared');
+  if(!host||!host.isConnected||!host.offsetWidth||(!modal.hidden&&!box.contains(host)))return;
+  reading=true;
+  try{
+   var r=await fetch('/playlists');
+   if(!r.ok)throw Error();
+   var data=await r.json();
+   if(!Array.isArray(data))throw Error();
+   if(host.isConnected&&JSON.stringify(data)!==JSON.stringify(shared)){
+    shared=data;drawShared(host);
+   }
+   host.removeAttribute('data-error');
+  }catch(e){host.setAttribute('data-error','Нет связи с сервером. Повторяем подключение…')}
+  finally{reading=false}
+ }
+ setInterval(syncShared,5000);
+ document.addEventListener('visibilitychange',syncShared);
  function shelfRows(into){
   var last=stored();
   if(last){
@@ -129,9 +170,11 @@
    b.classList.add('plMain');
    element('small','name',b).textContent=last.q.items[last.c.index].split('/').pop()+' · '+clock(last.c.time);
   }
+  drawShared(element('div','plShared',into));
+  requestAnimationFrame(syncShared);
   row(into,'＋ Создать из папки','›',function(){browse(path===continuing?'':path)});
   var ids=listIds();
-  element('h3','plCaption',into).textContent=ids.length?'Сохранённые плейлисты':'Сохранённых плейлистов пока нет';
+  element('h3','plCaption',into).textContent=ids.length?'На этом устройстве':'Личных плейлистов пока нет';
   ids.forEach(function(id){
    var q=read('list/'+id);
    if(!q)return;
@@ -142,11 +185,11 @@
  function renderShelf(into){
   into.textContent='';
   element('h2','',into).textContent='Плейлисты';
-  element('div','plSub',into).textContent='Очередь и подборки на этом устройстве';
+  element('div','plSub',into).textContent='Общие и личные подборки';
   shelfRows(into);
  }
  function library(){
-  var body=page('Плейлисты','На этом устройстве',close);
+  var body=page('Плейлисты','Общие и личные подборки',close);
   shelfRows(body);focus(body.querySelector('button'));
  }
  function home(){
@@ -174,10 +217,13 @@
  create.onclick=function(){if(path===continuing)library();else fresh(path)};
  var scans=new WeakMap();
  function arrange(q,data,preserve){
+  if(q.sharedName&&q.order==='custom'&&!q.items.length)q.items=data.preferred||[];
   q.items=Q.build(q,data.folders,function(entries){emit('sort',entries)},function(item){return emit('watched',item)},preserve);
  }
  async function scan(q){
-  var r=await fetch(api('playlist',q.dir)+'&recursive='+q.recursive);
+  var url=api('playlist',q.dir)+'&recursive='+q.recursive;
+  if(q.sharedName)url+='&shared='+encodeURIComponent(q.sharedName);
+  var r=await fetch(url);
   if(r.status===413)throw Error('Слишком много файлов. Выберите папку поменьше.');
   if(r.status===429)throw Error('Сервер уже собирает списки. Повторите чуть позже.');
   if(!r.ok)throw Error('Папка недоступна. Проверьте подключение к серверу.');
@@ -187,6 +233,7 @@
   var text=window.prompt('Название плейлиста',label(q).slice(0,80));
   if(!text||!text.trim())return;
   if(copy||!q.id)q.id=Date.now().toString(36)+Math.random().toString(36).slice(2);
+  delete q.sharedName;
   q.name=text.trim().slice(0,80);
   saveNamed(q);remember(q);done();
  }
@@ -198,13 +245,14 @@
   });
  }
  function configure(q,existing){
-  var body=page(label(q),folder(q.dir),q.id?home:close);
+  if(!q.fade)q.fade='2';
+  var body=page(label(q),folder(q.dir),q.id||q.sharedName?home:close);
   var status=box.querySelector('.plSub'),seq=0;
   var play=row(body,'▶  Воспроизвести','',function(){remember(q);saveNamed(q);launch(q,Q.begin(q))});
   play.classList.add('plMain');
   var preview=row(body,'Посмотреть и изменить','›',function(){edit(q,false)});
   function countItems(data){
-   status.textContent=count(q)+(data&&data.skipped?' · Недоступных папок: '+data.skipped:'')+(q.id?' · '+folder(q.dir):'');
+   status.textContent=(q.sharedName?'С сервера · ':'')+count(q)+(data&&data.skipped?' · Недоступных папок: '+data.skipped:'')+(q.id?' · '+folder(q.dir):'');
    play.disabled=preview.disabled=!q.items.length;
   }
   async function rebuild(force,preserve){
@@ -226,13 +274,14 @@
   }
   var order=choice(body,'Порядок',q,'order',orders,function(){rebuild(false,false)});
   choice(body,'Повтор',q,'repeat',repeats,function(){});
+  choice(body,'Кроссфейд',q,'fade',fades,function(){});
   choice(body,'Подпапки',q,'recursive',{true:'Включены',false:'Выключены'},function(){rebuild(true,true)});
   choice(body,'Просмотренные',q,'watched',{true:'Включать',false:'Пропускать'},function(){rebuild(false,true)});
-  var storeList=row(body,q.id?'Сохранить изменения':'Сохранить как…','',function(){
+  var storeList=row(body,q.id?'Сохранить изменения':q.sharedName?'Сохранить личную копию…':'Сохранить как…','',function(){
    if(!q.id){named(q,false,function(){configure(q,true)});return}
    remember(q);saveNamed(q);home();
   });
-  var refresh=row(body,'Обновить из папки','↻',function(){rebuild(true,true)});
+  var refresh=row(body,'Обновить из папки','↻',function(){if(q.sharedName)q.items=[];rebuild(true,true)});
   if(q.excluded.length)row(body,'Вернуть исключённые',String(q.excluded.length),function(){
    q.excluded=[];this.hidden=true;focus(refresh);rebuild(true,true);
   });
@@ -286,6 +335,7 @@
    row(body,'Готово','OK',back);
   }else if(live){
    choice(body,'Повтор',q,'repeat',repeats,function(){saveSession();remember(q)});
+   choice(body,'Кроссфейд',q,'fade',fades,function(){saveSession();remember(q)});
    row(body,'Перемешать оставшиеся','↝',function(){
     var rest=q.items.slice(cursor.index+1);
     q.items=q.items.slice(0,cursor.index+1).concat(Q.shuffle(rest));
@@ -354,7 +404,23 @@
   if(!candidate){message('Не удалось открыть последний ролик');return}
   launch(session,candidate,1);
  }
- async function launch(q,c,delta){
+ var early=false,hdr=false;
+ function remaining(){
+  var total=duration||(!pc&&isFinite(v.duration)?v.duration:0);
+  return total-now();
+ }
+ function overlap(){
+  if(!session||!Number(session.fade)||switching||early||!modal.hidden||emit('busy')||
+    v.paused||v.ended||v.error||v.seeking||loadingAt!==null||dragging||pending!==null||
+    (v.native&&!v.handoff)||document.hidden)return;
+  var left=remaining();
+  if(left<.25||left>Math.min(Number(session.fade), (now()+left)/3))return;
+  var c=Q.step(session,cursor,1,true);
+  if(!c)return;
+  early=true;
+  launch(session,c,1,true);
+ }
+ async function launch(q,c,delta,blend){
   if(switching||!q.items.length)return;
   var token=++op,first=player.hidden,initial=generation;
   switching=true;
@@ -386,29 +452,44 @@
    }
    if(token!==op||generation!==initial)return;
    if(!entry){message('Нет доступных роликов в выбранном направлении');return}
+   var info=null,mix=null;
+   if(blend){
+    if(ff)info=await fetchJson('info',full).catch(function(){return null});
+    if(token!==op||generation!==initial||!modal.hidden)return;
+    if(!v.ended){
+     if(v.paused||v.seeking||v.error||loadingAt!==null||document.hidden||dragging||pending!==null||
+       remaining()>Number(session.fade)+.2||remaining()<0)return;
+     var size=String(info&&info.size||'').split('x');
+     mix={left:Math.max(.1,remaining()),single:hdr||!!(info&&info.hdr)||v.videoWidth>1920||
+          v.videoHeight>1080||Number(size[0])>1920||Number(size[1])>1080};
+     emit('finished',null);
+    }
+   }
    if(c.stamp!==entry.stamp)c.time=0;
    c.stamp=entry.stamp;
    var button=source||(first?document.activeElement:lastButton)||create;
    close();
-   if(!first)stopMovie();
+   if(!first)stopMovie(mix);
    if(!q.token)q.token=Date.now().toString(36);
    c.token=q.token;
    var changed=q!==session;
    session=q;cursor=c;
    if(changed)saveSession();else{controls();write('cursor',c)}
    history[first?'pushState':'replaceState']({movie:full,dir:path},'','#play');
-   openMovie(full,entry.name,button,c.time,entry);
+   openMovie(full,entry.name,button,c.time,entry,info?Promise.resolve(info):null);
   }catch(e){if(token===op&&generation===initial)message('Нет связи с сервером. Повторите попытку.')}
-  finally{if(token===op)switching=false}
+  finally{if(token===op){switching=false;if(blend)early=false}}
  }
- v.addEventListener('timeupdate',function(){if(Date.now()-lastWrite>=3000)position()});
- v.addEventListener('pause',position);
- v.addEventListener('seeked',position);
- v.addEventListener('playing',function(){failed.clear();pendingEnd=false;position()});
+ onMedia('timeupdate',function(){if(Date.now()-lastWrite>=3000)position();overlap()});
+ onMedia('pause',position);
+ onMedia('seeked',position);
+ onMedia('playing',function(){failed.clear();pendingEnd=false;position()});
  window.addEventListener('pagehide',position);
  window.addEventListener('popstate',function(){if(!modal.hidden){pendingEnd=false;close()}});
  modules.push({
   playlistShelf:renderShelf,
+  open:function(){hdr=false;early=false},
+  metadata:function(info){hdr=!!info.hdr},
   playlistKey:function(key){
    if(!modal.hidden){navigatePanel(key);return true}
    if(!session)return false;
@@ -420,7 +501,8 @@
   queueEnded:function(){
    if(!session)return false;
    emit('finished',null);
-   if(modal.hidden)change(1,true);else pendingEnd=true;
+   if(!modal.hidden)pendingEnd=true;
+   else if(!early)change(1,true);
    return true;
   },
   queueError:function(){if(session){unavailable();return true}},

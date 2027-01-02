@@ -68,6 +68,12 @@
    },5000);
   }
  };
+ if(+navigator.userAgent.match(/ LocalMediaTV\/(\d+)/)[1]>=10){
+  v.handoff=function(mix){
+   clearTimeout(timeout);pendingOpen=null;
+   send('tail',{ms:Math.round(mix.left*1000),single:mix.single});++id;
+  };
+ }
  v.setTarget=function(target){send('buffer',{target:target})};
  v.play=function(){
   if(suspended||v.error){start(pc,now());return}

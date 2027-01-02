@@ -1,7 +1,7 @@
 // Queue operations use library-relative paths. Only the server resolves a file.
 var PlaylistQueue=(function(){
  function defaults(dir){
-  return {dir:dir,order:'normal',repeat:'off',recursive:true,watched:true,excluded:[],items:[]};
+  return {dir:dir,order:'normal',repeat:'off',fade:'2',recursive:true,watched:true,excluded:[],items:[]};
  }
  function shuffle(items){
   for(var i=items.length-1;i>0;i--){

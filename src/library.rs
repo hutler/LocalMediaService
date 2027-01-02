@@ -22,6 +22,43 @@ impl Library {
         }])
     }
 
+    // Resolve the original source again after a root is removed or reordered.
+    // Never let an old playlist silently switch to a different mounted folder.
+    pub fn catalog_dir(&self, path: &Path) -> Option<String> {
+        for (i, root) in self.0.iter().enumerate() {
+            // --local canonicalizes the root. The Windows picker stores normal paths.
+            #[cfg(windows)]
+            let prefix = root
+                .path
+                .to_str()
+                .and_then(|s| s.strip_prefix(r"\\?\"))
+                .map(|s| match s.strip_prefix(r"UNC\") {
+                    Some(network) => PathBuf::from(format!(r"\\{network}")),
+                    None => PathBuf::from(s),
+                });
+            let tail = path.strip_prefix(&root.path);
+            #[cfg(windows)]
+            let tail = tail.or_else(|e| path.strip_prefix(prefix.as_ref().ok_or(e)?));
+            let Ok(tail) = tail else {
+                continue;
+            };
+            let mut parts = Vec::new();
+            if i > 0 {
+                parts.push(format!(":lib:{}", root.name));
+            }
+            for c in tail.components() {
+                let std::path::Component::Normal(s) = c else {
+                    return None;
+                };
+                parts.push(s.to_str()?.to_owned());
+            }
+            let rel = parts.join("/");
+            crate::catalog::resolve(self, &rel, true).ok()?;
+            return Some(rel);
+        }
+        None
+    }
+
     pub fn first(&self) -> Option<&Path> {
         self.0.first().map(|f| f.path.as_path())
     }

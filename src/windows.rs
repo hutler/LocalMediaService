@@ -20,6 +20,8 @@ use windows_sys::{
     core::w,
 };
 
+mod playlists;
+
 const TRAY: u32 = WM_APP + 10;
 const BG: u32 = 0x211811;
 const MINT: u32 = 0xc5ef69;
@@ -393,6 +395,7 @@ impl Window {
                     self.app.set_profile(Profile { height, buffer });
                 }
             }
+            117 if event == BN_CLICKED => playlists::open(h, &self.app.library),
             110 => {
                 self.expanded = !self.expanded;
                 self.layout(h);
@@ -458,16 +461,16 @@ impl Drop for Nvidia {
     }
 }
 
-unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+fn colors(msg: u32, wp: usize, lp: isize) -> Option<isize> {
     // Painting can re-enter while a control is being changed.
     if matches!(
         msg,
-        WM_CTLCOLORSTATIC | WM_CTLCOLORDLG | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN
+        WM_CTLCOLORSTATIC | WM_CTLCOLORDLG | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
     ) {
         unsafe {
             let dc = wp as HDC;
             let id = GetDlgCtrlID(lp as HWND);
-            let bg = if msg == WM_CTLCOLORLISTBOX {
+            let bg = if matches!(msg, WM_CTLCOLORLISTBOX | WM_CTLCOLOREDIT) {
                 0x32261b
             } else {
                 BG
@@ -477,13 +480,20 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
             SetTextColor(
                 dc,
                 match id {
-                    102 | 105 => MINT,
+                    102 | 105 | 212 | 218 => MINT,
                     106 | 112 | -1 => 0xc6b9a9,
                     _ => 0xffffff,
                 },
             );
-            return GetStockObject(DC_BRUSH) as isize;
+            return Some(GetStockObject(DC_BRUSH) as isize);
         }
+    }
+    None
+}
+
+unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+    if let Some(brush) = colors(msg, wp, lp) {
+        return brush;
     }
     WINDOW.with(|cell| {
         let Ok(mut state) = cell.try_borrow_mut() else {

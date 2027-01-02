@@ -48,6 +48,7 @@ body.nativePlayback,body.nativePlayback #player{background:transparent!important
 #notice{top:44%;text-align:center;text-shadow:0 2px 6px black;pointer-events:none}
 .quiet .title,.quiet .controls{opacity:0;pointer-events:none}
 .quiet{cursor:none}
+.quiet.handoff #notice{visibility:hidden}
 @media(max-width:720px){.pill{font-size:.88em}
 .hint{display:none}
 .controls,.title{padding:1em 4%;font-size:.85em}#seekWrap{margin:0 .7em}#time{margin:0}#backText{display:none}.title .pill svg{margin:0}}
@@ -126,7 +127,10 @@ body.nativePlayback,body.nativePlayback #player{background:transparent!important
 var $=function(id){return document.getElementById(id)}, v=$('video'), player=$('player'), seek=$('seek');
 var path='', ff=false, request=0, selected=Object.create(null), file='', pc=false, offset=0, duration=0, timer, active=0, dragging=false;
 var column=0, lastCard, seekTimer, pending=null;
-var modules=[];
+var modules=[],mediaListeners=[];
+function onMedia(type,fn){
+ mediaListeners.push([type,fn]);v.addEventListener(type,fn);
+}
 /* native player */
 function emit(event,data){
  return modules.some(function(m){return m[event]&&m[event](data)===true});
@@ -188,6 +192,7 @@ function hint(){
  if(!menu&&$('chapters')&&!$('chapters').hidden)$('hint').innerHTML+='<b>↓</b> Главы';
 }
 function show(){
+ player.classList.remove('handoff');
  clearTimeout(timer);player.classList.remove('quiet');
  if(!v.paused)timer=setTimeout(function(){
   if(dragging||pending!==null||player.hidden||emit('busy'))return;
@@ -217,7 +222,8 @@ function start(usePC,at,paused){
  }
  if(!paused)play();
  else {$('play').innerHTML=icon('play');hint()}
- show();update();
+ if(!player.classList.contains('handoff'))show();
+ update();
  emit('started');
 }
 var lastButton;
@@ -248,9 +254,19 @@ function openMovie(full,name,button,at,entry,infoRequest){
   else if(info.hdr||(!pc&&convert)||emit('needsAudio'))start(true,now());
  },function(){if(wait&&active===id)start(viaPC,at||0)});
 }
-function stopMovie(){
+function stopMovie(mix){
  emit('close');
- ++active;clearTimeout(timer);cancelSeek();file='';loadingAt=null;v.pause();v.removeAttribute('src');v.load();
+ ++active;clearTimeout(timer);cancelSeek();file='';loadingAt=null;
+ player.classList.remove('handoff');
+ if(mix&&emit('handoff',mix)){
+  // Don't cover an automatic transition with controls. Any input still wakes them.
+  if(player.classList.contains('quiet')){
+   player.classList.add('handoff');
+   timer=setTimeout(show,6000);
+  }
+  return;
+ }
+ v.pause();v.removeAttribute('src');v.load();
 }
 function closeMovie(){
  stopMovie();
@@ -299,7 +315,11 @@ v.onerror=function(){
 };
 v.onwaiting=function(){$('notice').textContent='Загрузка…'};
 v.onloadeddata=function(){if(v.paused)$('notice').textContent=''};
-v.onplaying=function(){$('notice').textContent='';$('play').innerHTML=icon('pause');hint();show()};
+v.onplaying=function(){
+ $('notice').textContent='';$('play').innerHTML=icon('pause');hint();
+ if(player.classList.contains('handoff')){clearTimeout(timer);player.classList.remove('handoff')}
+ else show();
+};
 v.onpause=function(){$('play').innerHTML=icon('play');hint();show()};
 v.onended=hint;
 player.addEventListener('focusin',hint);

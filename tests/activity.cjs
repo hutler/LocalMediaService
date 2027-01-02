@@ -8,7 +8,7 @@ function client() {
   const timers = new Map(), requests = [], events = {}, modules = [];
   const listen = (key, fn) => {events[key] = fn};
   const context = {
-    player:{hidden:true}, modules,
+    player:{hidden:true}, modules, onMedia:listen,
     v:{addEventListener:listen,wakeServer(){wakes++}},
     document:{hidden:false,body:{appendChild(){}},addEventListener:listen,
       createElement:()=>({setAttribute(){},style:{}})},

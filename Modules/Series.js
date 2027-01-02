@@ -81,14 +81,14 @@ function seriesKey(full){
  go.onclick=advance;
  cancel.onclick=function(){dismiss();$('play').focus();show()};
  cancel.onfocus=stopCountdown;
- v.addEventListener('ended',function(){
+ onMedia('ended',function(){
   // Truncated streams should neither advance nor count as watched.
   if(!file||v.error||loadingAt!==null||(duration&&now()+2<duration))return;
   if(emit('queueEnded'))return;
   emit('finished',next);
   promptNext();
  });
- v.addEventListener('playing',dismiss);
+ onMedia('playing',dismiss);
  modules.push({
   sort:sort,listed:function(data){if(data.root)catalog=data.entries},
   open:opened,close:function(){dismiss();next=null},
