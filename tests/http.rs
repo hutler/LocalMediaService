@@ -31,6 +31,10 @@ fn local_server() {
     fs::write(dir.join("private.txt"), b"no").unwrap();
     fs::write(dir.join("clip.ru.srt"), b"subtitle").unwrap();
     fs::create_dir(dir.join("Видео")).unwrap();
+    fs::create_dir(dir.join("Видео/Season")).unwrap();
+    for file in ["10.mkv", "2.mkv", "1.srt", ".hidden.mp4", "Season/3.webm"] {
+        fs::write(dir.join("Видео").join(file), b"demo").unwrap();
+    }
     #[cfg(unix)]
     std::os::unix::fs::symlink(dir.parent().unwrap(), dir.join("outside")).unwrap();
     let proc = Command::new(env!("CARGO_BIN_EXE_LocalMediaService"))
@@ -136,6 +140,22 @@ fn local_server() {
     assert!(raw("/mascot.webp", "").ends_with(include_bytes!(
         "../android/res/drawable-xxxhdpi/mascot.webp"
     )));
+    let queue = |url| {
+        let response = get(url, "");
+        assert!(response.starts_with("HTTP/1.1 200"));
+        serde_json::from_str::<serde_json::Value>(response.split_once("\r\n\r\n").unwrap().1)
+            .unwrap()
+    };
+    let folder = "/playlist?p=%D0%92%D0%B8%D0%B4%D0%B5%D0%BE";
+    let flat = queue(folder);
+    assert_eq!(flat["folders"].as_array().unwrap().len(), 1);
+    assert_eq!(flat["folders"][0][1].as_array().unwrap().len(), 2);
+    assert_eq!(flat["folders"][0][1][0]["name"], "2.mkv");
+    let tree = queue(&format!("{folder}&recursive=true"));
+    assert_eq!(tree["folders"][1][0], "Видео/Season");
+    assert_eq!(tree["folders"][1][1][0]["name"], "3.webm");
+    assert!(get("/playlist?p=..&recursive=true", "").starts_with("HTTP/1.1 404"));
+    assert!(get("/playlist?p=outside&recursive=true", "").starts_with("HTTP/1.1 404"));
     let head = String::from_utf8(request("HEAD", "/LocalMediaTV.apk", "")).unwrap();
     assert!(head.starts_with("HTTP/1.1 200"));
     assert!(head.contains(concat!("x-localmediatv-code: ", env!("TV_CODE"), "\r\n")));

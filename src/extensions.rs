@@ -60,6 +60,17 @@ const MODULES: &[Module] = &[
         ..EMPTY
     },
     Module {
+        name: "Playlist",
+        js: concat!(
+            include_str!("../Modules/Queue.js"),
+            "\n",
+            include_str!("../Modules/Playlist.js")
+        ),
+        css: include_str!("../Modules/Playlist.css"),
+        routes: |r| r.route("/playlist", get(crate::catalog::playlist)),
+        ..EMPTY
+    },
+    Module {
         name: "Series",
         js: include_str!("../Modules/Series.js"),
         css: include_str!("../Modules/Series.css"),

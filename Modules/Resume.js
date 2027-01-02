@@ -43,7 +43,10 @@
  function record(time,done){
   var total=duration||(!pc&&isFinite(v.duration)?v.duration:0);
   var mark={file:file,time:time,total:total,done:done,stamp:current.stamp,size:current.size};
-  write(historyKey+file,mark);
+  // A playlist has its own cursor. Replaying a completed item must not
+  // immediately make it unwatched when repeat-one starts the next pass.
+  var old=!done&&emit('queueActive')&&progress(file,current);
+  if(!old||!old.done)write(historyKey+file,mark);
   return mark;
  }
  function save(){
@@ -173,6 +176,14 @@
  };
  modules.push({
   bookmarks:bookmarks,mark:toggleMark,
+  queueWatched:function(full){
+   var mark=read(historyKey+full);
+   return !!(mark&&mark.done&&mark.file===full);
+  },
+  watched:function(item){
+   var mark=progress(item.full,item.entry);
+   return !!(mark&&mark.done);
+  },
   unfinished:function(item){
    var mark=progress(item.full,item.entry);
    return !!(mark&&mark.time&&!mark.done);

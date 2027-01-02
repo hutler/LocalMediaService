@@ -1,4 +1,9 @@
 /* Each rail keeps its own palette. The library inherits the active section's colors. */
+.blades[data-blade=playlists],.bladeTab[data-blade=playlists]{--blade-light:#99ffea;--blade-color:#28dec9;--blade-edge:#00988f;--blade-glow:#086e71;--blade-base:#072532}
+.blades[data-blade=playlists] .content{position:relative}
+.blades[data-blade=playlists] .content>:not(#bladePlaylists){visibility:hidden;pointer-events:none}
+#bladePlaylists{position:absolute;inset:0;overflow:auto;scroll-padding:2em;padding:1.75em var(--pad)}
+.blades #savedPlaylists{display:none}
 .blades[data-blade=videos],.bladeTab[data-blade=videos]{--blade-light:#d9ff84;--blade-color:#9cda27;--blade-edge:#599611;--blade-glow:#527a20;--blade-base:#14261b}
 .blades[data-blade=folders],.bladeTab[data-blade=folders]{--blade-light:#a6eaff;--blade-color:#49b6f5;--blade-edge:#1267bd;--blade-glow:#175d9c;--blade-base:#0e223c}
 .blades[data-blade=resume],.bladeTab[data-blade=resume]{--blade-light:#ffda8c;--blade-color:#ff9e26;--blade-edge:#dc5907;--blade-glow:#9c480c;--blade-base:#301b11}

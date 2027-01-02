@@ -48,7 +48,7 @@ function seriesKey(full){
  function opened(){
   var split=file.lastIndexOf('/'),ep=episode(file.slice(split+1)),id=active;
   next=null;dir=split<0?'':file.slice(0,split);
-  if(!ep)return;
+  if(!ep||emit('queueActive'))return;
   if(path===dir&&path!==continuing)findNext(catalog,ep);
   else fetchJson('list',dir).then(function(data){
    if(id===active)findNext(data.entries,ep);
@@ -84,6 +84,7 @@ function seriesKey(full){
  v.addEventListener('ended',function(){
   // Truncated streams should neither advance nor count as watched.
   if(!file||v.error||loadingAt!==null||(duration&&now()+2<duration))return;
+  if(emit('queueEnded'))return;
   emit('finished',next);
   promptNext();
  });

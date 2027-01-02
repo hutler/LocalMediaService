@@ -309,6 +309,8 @@ public final class TV extends Activity {
             case KeyEvent.KEYCODE_MEDIA_PAUSE: return "MediaPause";
             case KeyEvent.KEYCODE_MEDIA_PLAY: return "MediaPlay";
             case KeyEvent.KEYCODE_MEDIA_STOP: return "MediaStop";
+            case KeyEvent.KEYCODE_MEDIA_NEXT: return "MediaTrackNext";
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: return "MediaTrackPrevious";
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: return "MediaFastForward";
             case KeyEvent.KEYCODE_MEDIA_REWIND: return "MediaRewind";
             default: return null;

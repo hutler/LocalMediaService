@@ -295,7 +295,7 @@ v.onerror=function(){
  if(!file)return;
  if(emit('error'))return;
  if(ff&&!pc)start(true,now(),v.native&&v.paused);
- else {$('notice').textContent='Не удалось открыть видео. '+(ff?'Попробуйте другой режим.':'Проверьте FFmpeg на компьютере.');show()}
+ else if(!emit('queueError')){$('notice').textContent='Не удалось открыть видео. '+(ff?'Попробуйте другой режим.':'Проверьте FFmpeg на компьютере.');show()}
 };
 v.onwaiting=function(){$('notice').textContent='Загрузка…'};
 v.onloadeddata=function(){if(v.paused)$('notice').textContent=''};
@@ -327,6 +327,7 @@ function fullscreenChanged(){
 document.addEventListener('fullscreenchange',fullscreenChanged);
 document.addEventListener('webkitfullscreenchange',fullscreenChanged);
 var remote={
+ 176:'MediaTrackNext',177:'MediaTrackPrevious',
  8:'Back',13:'Enter',27:'Back',32:' ',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',
  179:'MediaPlayPause',413:'MediaStop',415:'MediaPlay',19:'MediaPause',417:'MediaFastForward',
  412:'MediaRewind',461:'Back',10009:'Back',10252:'MediaPlayPause'
@@ -361,6 +362,7 @@ var tvApp=navigator.userAgent.indexOf(' LocalMediaTV/')!==-1;
 $('fullscreen').hidden=tvApp;
 function mediaRemote(key){
  if(window.mediaActivity)mediaActivity.key(key);
+ if(emit('playlistKey',key))return true;
  if(!player.hidden){
   return emit('key',key)||playerKey(key);
  }else if(!$('details').hidden)return detailsKey(key);

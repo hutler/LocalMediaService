@@ -1,6 +1,8 @@
 (function(){
  var key='local-media.blades',library=$('library'),enabled=false,active=0,tabs=[],toggle;
- var content=library.querySelector('.content'),settingsIndex=3,returnTo=0;
+ var content=library.querySelector('.content'),playlistIndex=3,settingsIndex=4,returnTo=0;
+ var shelf=element('section','',content);
+ shelf.id='bladePlaylists';shelf.hidden=true;
  var guide=element('div','bladeGuide',content);
  guide.innerHTML='<span><kbd>← →</kbd> Разделы</span><span><kbd>OK</kbd> Открыть</span><span><kbd>↑</kbd> Настройки</span>';
  var settings=element('section','',content);
@@ -116,6 +118,8 @@
   var previous=active;active=i;
   if(i===settingsIndex&&previous!==i)returnTo=previous;
   settings.hidden=!enabled||active!==settingsIndex;
+  shelf.hidden=!enabled||active!==playlistIndex;
+  if(!shelf.hidden)emit('playlistShelf',shelf);
   if(settings.hidden)closePicker();
   else layout.setValue(videos.classList.contains('list')?'list':'tiles');
   library.classList.toggle('blades',enabled);
@@ -135,6 +139,11 @@
   }
  }
  function enter(){
+  if(active===playlistIndex){
+   var first=shelf.querySelector('button');
+   if(first)first.focus();
+   return;
+  }
   if(active===settingsIndex){
    if(source){closePicker();return}
    (selectedQuality()||controls.querySelector('button:not([hidden])')||exit).focus();return;
@@ -150,7 +159,7 @@
   // Settings overlays the current directory without changing its history or scroll.
   var target=i===2?continuing:i===1&&path!==continuing?path:'';
   paint(i);
-  if(i!==settingsIndex&&target!==path)navigate(target);
+  if(i!==settingsIndex&&i!==playlistIndex&&target!==path)navigate(target);
   tabs[i].focus();
  }
  function setEnabled(on){
@@ -194,7 +203,7 @@
   (next||(source?cancel:tabs[settingsIndex])).focus();
   return true;
  }
- [['videos','Все видео'],['folders','Папки'],['resume','Продолжить'],['settings','Настройки']].forEach(function(section,i){
+ [['videos','Все видео'],['folders','Папки'],['resume','Продолжить'],['playlists','Плейлисты'],['settings','Настройки']].forEach(function(section,i){
   var b=element('button','bladeTab',library);
   b.dataset.blade=section[0];
   b.title=section[1];b.setAttribute('aria-label',b.title);
@@ -244,6 +253,7 @@
   catalogFocus:function(b){
    if(!enabled||detailCard||!player.hidden)return;
    if(active===settingsIndex)return !settings.contains(b)&&tabs.indexOf(b)<0;
+   if(active===playlistIndex)return !shelf.contains(b)&&tabs.indexOf(b)<0;
    if(active===1&&b===$('all')){
     // Loading the root after leaving Continue must not steal focus from the tabs.
     if(!drawer()&&document.activeElement===tabs[active])return true;
@@ -269,6 +279,15 @@
     else if(k==='ArrowDown'||k==='Enter')enter();
     else if(k==='Back'&&active!==0)switchTo(0);
     else return false;
+    return true;
+   }
+   if(active===playlistIndex){
+    var buttons=Array.prototype.slice.call(shelf.querySelectorAll('button')),at=buttons.indexOf(el);
+    if(k==='Enter'&&at>=0)el.click();
+    else if(k==='ArrowDown')(buttons[at+1]||el).focus();
+    else if(k==='ArrowUp')(buttons[at-1]||tabs[active]).focus();
+    else if(k==='ArrowRight')switchTo(settingsIndex);
+    else if(k==='ArrowLeft'||k==='Back')tabs[active].focus();
     return true;
    }
    if(active===settingsIndex)return settingsKey(k,el);

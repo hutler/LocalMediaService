@@ -175,53 +175,117 @@ fn numeric_episode_order() {
     );
 }
 
-pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<Value>, Code> {
-    let root = app.root.clone();
-    let entries = tokio::task::spawn_blocking(move || {
-        let directory = resolve(&root, &q.p, true)
-            .and_then(|dir| fs::read_dir(dir).map_err(|_| Code::NOT_FOUND));
-        if directory.is_err() && (!q.p.is_empty() || root.mounts().next().is_none()) {
-            return Err(Code::NOT_FOUND);
-        }
-        let mut entries: Vec<Entry> = directory
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let meta = entry.metadata().ok()?;
-                let name = entry.file_name().into_string().ok()?;
-                if !valid(&name)
-                    || skip(&meta)
-                    || (!meta.is_dir()
-                        && (!meta.is_file() || video_mime(&extension(&entry.path())).is_none()))
-                {
-                    return None;
-                }
-                let stamp = stamp(&meta)?;
-                Some(Entry {
-                    name,
-                    size: meta.is_file().then_some(meta.len()),
-                    stamp,
-                })
+fn directory_entries(root: &crate::library::Library, path: &str) -> Result<Vec<Entry>, Code> {
+    let directory =
+        resolve(root, path, true).and_then(|dir| fs::read_dir(dir).map_err(|_| Code::NOT_FOUND));
+    if directory.is_err() && (!path.is_empty() || root.mounts().next().is_none()) {
+        return Err(Code::NOT_FOUND);
+    }
+    let mut entries: Vec<Entry> = directory
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            let name = entry.file_name().into_string().ok()?;
+            if !valid(&name)
+                || skip(&meta)
+                || (!meta.is_dir()
+                    && (!meta.is_file() || video_mime(&extension(&entry.path())).is_none()))
+            {
+                return None;
+            }
+            let stamp = stamp(&meta)?;
+            Some(Entry {
+                name,
+                size: meta.is_file().then_some(meta.len()),
+                stamp,
             })
-            .collect();
-        if q.p.is_empty() {
-            entries.extend(root.mounts().map(|name| Entry {
-                name: format!(":lib:{name}"),
-                size: None,
-                stamp: String::new(),
-            }));
+        })
+        .collect();
+    if path.is_empty() {
+        entries.extend(root.mounts().map(|name| Entry {
+            name: format!(":lib:{name}"),
+            size: None,
+            stamp: String::new(),
+        }));
+    }
+    entries.sort_by_cached_key(|e| {
+        (
+            e.size.is_some(),
+            sort_key(e.name.strip_prefix(":lib:").unwrap_or(&e.name)),
+        )
+    });
+    Ok(entries)
+}
+
+#[derive(serde::Deserialize)]
+pub struct PlaylistQuery {
+    p: String,
+    #[serde(default)]
+    recursive: bool,
+}
+
+#[derive(Serialize)]
+pub struct Playlist {
+    folders: Vec<(String, Vec<Entry>)>,
+    skipped: usize,
+}
+
+// Keep paths relative and recheck each folder, including mounted libraries.
+// The permit stays with the worker even if its HTTP client disconnects.
+pub async fn playlist(
+    State(app): State<Shared>,
+    Query(q): Query<PlaylistQuery>,
+) -> Result<Json<Playlist>, Code> {
+    static SCANS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = SCANS.try_acquire().map_err(|_| Code::TOO_MANY_REQUESTS)?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut result = Playlist {
+            folders: Vec::new(),
+            skipped: 0,
+        };
+        let mut dirs = std::collections::VecDeque::from([q.p]);
+        let mut count = 0;
+        while let Some(dir) = dirs.pop_front() {
+            let mut entries = match directory_entries(&app.root, &dir) {
+                Ok(items) => items,
+                Err(code) if count == 0 => return Err(code),
+                Err(_) => {
+                    result.skipped += 1;
+                    continue;
+                }
+            };
+            count += entries.len();
+            if count > 100_000 {
+                return Err(Code::PAYLOAD_TOO_LARGE);
+            }
+            if q.recursive {
+                for e in entries.iter().filter(|e| e.size.is_none()) {
+                    dirs.push_back(if dir.is_empty() {
+                        e.name.clone()
+                    } else {
+                        format!("{dir}/{}", e.name)
+                    });
+                }
+            }
+            entries.retain(|e| e.size.is_some());
+            if !entries.is_empty() {
+                result.folders.push((dir, entries))
+            }
         }
-        entries.sort_by_cached_key(|e| {
-            (
-                e.size.is_some(),
-                sort_key(e.name.strip_prefix(":lib:").unwrap_or(&e.name)),
-            )
-        });
-        Ok::<_, Code>(entries)
+        Ok(Json(result))
     })
     .await
-    .map_err(|_| Code::INTERNAL_SERVER_ERROR)??;
+    .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+}
+
+pub async fn list(State(app): State<Shared>, Query(q): Query<Params>) -> Result<Json<Value>, Code> {
+    let root = app.root.clone();
+    let entries = tokio::task::spawn_blocking(move || directory_entries(&root, &q.p))
+        .await
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)??;
     Ok(Json(
         json!({"entries":entries,"ffmpeg":app.media.available(),"modules":extensions::options(&app)}),
     ))
